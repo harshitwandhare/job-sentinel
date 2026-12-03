@@ -17,6 +17,7 @@ from job_sentinel.core.eligibility import (
     graduation_excluded,
     graduation_window,
     screen_text,
+    split_sentences,
 )
 
 PREAMBLE = (
@@ -149,3 +150,32 @@ class TestNewBoards:
         assert resolved is not None
         assert resolved[1] == "icims"
         assert "in_iframe=1" in resolved[0]
+
+
+class TestAbbreviationsDoNotHideBlockers:
+    """A full stop inside "U.S." is not the end of a requirement."""
+
+    def test_sentences_survive_an_abbreviation(self) -> None:
+        text = "Work in the U.S. without sponsorship. Next one here. Dr. Smith leads it."
+        assert split_sentences(text) == [
+            "Work in the U.S. without sponsorship.",
+            "Next one here.",
+            "Dr. Smith leads it.",
+        ]
+
+    def test_an_initial_does_not_end_a_sentence(self) -> None:
+        assert split_sentences("The team lead is J. Smith and she reviews every change.") == [
+            "The team lead is J. Smith and she reviews every change."
+        ]
+
+    def test_the_requirement_split_by_us_now_blocks(self) -> None:
+        # Verbatim shape of a real posting that screened as eligible before.
+        text = PREAMBLE + "Must be legally authorized to work in the U.S. without sponsorship."
+        verdict = screen_text(text)
+        assert verdict.status is Status.BLOCKED
+        assert verdict.blockers
+
+    def test_the_quote_keeps_the_abbreviation_readable(self) -> None:
+        text = PREAMBLE + "Must be legally authorized to work in the U.S. without sponsorship."
+        _, quote = screen_text(text).blockers[0]
+        assert "U.S." in quote
