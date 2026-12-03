@@ -37,6 +37,9 @@ _BUILTIN_SOURCES: dict[str, str] = {
     "jobspy": "job_sentinel.sources.jobspy_source",
     "company_board": "job_sentinel.sources.company_boards",
     "simplify": "job_sentinel.sources.simplify",
+    "ycombinator": "job_sentinel.sources.ycombinator",
+    "jobicy": "job_sentinel.sources.jobicy",
+    "linkedin_guest": "job_sentinel.sources.linkedin_guest",
 }
 
 # Map source IDs to their class names (for lazy loading)
@@ -51,6 +54,9 @@ _SOURCE_CLASS: dict[str, str] = {
     "jobspy": "JobSpySource",
     "company_board": "CompanyBoardSource",
     "simplify": "SimplifySource",
+    "ycombinator": "YCombinatorSource",
+    "jobicy": "JobicySource",
+    "linkedin_guest": "LinkedInGuestSource",
 }
 
 
