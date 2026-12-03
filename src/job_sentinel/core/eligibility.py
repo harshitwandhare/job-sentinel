@@ -370,6 +370,75 @@ def _unpack(kind: str, body: str, hint: str = "") -> tuple[str, str]:
 
 _SENTENCE = re.compile(r"[^.!?\n]{10,400}[.!?\n]")
 
+#: Abbreviations whose full stop does not end a sentence. Splitting on them
+#: cuts a requirement in half and the rule then matches neither piece:
+#: "Must be legally authorized to work in the U.S. without sponsorship"
+#: became "…work in the U.S." and "without sponsorship.", so a posting that
+#: plainly rules the applicant out screened as eligible.
+_ABBREVIATIONS = (
+    "u.s.a.",
+    "u.s.",
+    "u.k.",
+    "e.g.",
+    "i.e.",
+    "etc.",
+    "inc.",
+    "ltd.",
+    "corp.",
+    "co.",
+    "vs.",
+    "approx.",
+    "ph.d.",
+    "b.s.",
+    "m.s.",
+    "b.a.",
+    "m.a.",
+    "a.m.",
+    "p.m.",
+    "dr.",
+    "mr.",
+    "mrs.",
+    "ms.",
+    "st.",
+    "no.",
+)
+#: Longest first, so "u.s.a." is masked before "u.s." can match inside it.
+_ABBREV_RE = re.compile(
+    "|".join(re.escape(a) for a in sorted(_ABBREVIATIONS, key=len, reverse=True)),
+    re.I,
+)
+#: A single initial, as in "J. Smith" or a lettered clause.
+_INITIAL_RE = re.compile(r"\b([A-Z])\.")
+_DOT = "\x00"
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split *text* into sentences without breaking on abbreviations.
+
+    The full stops inside known abbreviations and single initials are masked
+    before splitting and restored afterwards, so a sentence survives whole and
+    a rule sees the whole requirement.
+    """
+    return [s.replace(_DOT, ".") for s in _split_masked(text)]
+
+
+def _split_masked(text: str) -> list[str]:
+    """Split, leaving abbreviation stops masked. Used by both helpers."""
+    masked = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", _DOT), text)
+    masked = _INITIAL_RE.sub(lambda m: f"{m.group(1)}{_DOT}", masked)
+    return [s.strip() for s in _SENTENCE.findall(masked)]
+
+
+def _for_matching(masked_sentence: str) -> str:
+    """Drop the masked stops so a rule's ``[^.]`` span can cross them.
+
+    Rules bound their spans with ``[^.]`` to stay inside one sentence. That
+    also stops them crossing the dots in "U.S.", so "authorized to work in the
+    U.S. without sponsorship" matched no rule at all. Matching against "U S"
+    keeps the span working; the quote shown to the user is the real sentence.
+    """
+    return masked_sentence.replace(_DOT, " ")
+
 
 def screen_text(text: str, rules: tuple[Rule, ...] = DEFAULT_RULES) -> Verdict:
     """Screen posting *text* against *rules*, quoting the sentence that matched.
@@ -390,14 +459,16 @@ def screen_text(text: str, rules: tuple[Rule, ...] = DEFAULT_RULES) -> Verdict:
     if len(text.strip()) < 200:
         return Verdict(Status.UNKNOWN, detail="posting text too short to screen")
 
-    sentences = [s.strip() for s in _SENTENCE.findall(text)]
+    masked = _split_masked(text)
+    sentences = [m.replace(_DOT, ".") for m in masked]
+    probes = [_for_matching(m) for m in masked]
     verdict = Verdict(Status.ELIGIBLE)
     for rule in rules:
         for index, sentence in enumerate(sentences):
-            if not rule.pattern.search(sentence):
+            if not rule.pattern.search(probes[index]):
                 continue
             if rule.name == "no_sponsorship":
-                window = " ".join(sentences[index : index + 2])
+                window = " ".join(probes[index : index + 2])
                 if _SPONSORSHIP_EXCEPTION.search(window):
                     verdict.cautions.append(
                         (
