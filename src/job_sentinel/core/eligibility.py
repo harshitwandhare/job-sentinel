@@ -104,6 +104,21 @@ def _rule(name: str, pattern: str, explain: str, *, blocking: bool = True) -> Ru
     return Rule(name, re.compile(pattern, re.I), explain, blocking)
 
 
+#: A sponsorship denial that carries its own exception. Plenty of employers
+#: write "we do not sponsor visas; however, candidates already authorised,
+#: including F-1 students on CPT or OPT, are welcome" in a single sentence. The
+#: denial matches, the exception is the part that decides it, and blocking on
+#: the first half hides roles that are open. Checked against the sentence that
+#: matched and the one after it, because the exception is often split off.
+_SPONSORSHIP_EXCEPTION = re.compile(
+    r"however[^.]{0,200}(?:\bF-?1\b|\bCPT\b|\bOPT\b|independently eligible"
+    r"|already (?:authori[sz]ed|eligible))"
+    r"|(?:\bF-?1\b|\bCPT\b|\bOPT\b)[^.]{0,120}"
+    r"(?:are |is )?(?:eligible|welcome|accepted|may apply|qualify)"
+    r"|candidates who are independently eligible",
+    re.I,
+)
+
 #: Ordered so the most decisive reason is reported first.
 DEFAULT_RULES: tuple[Rule, ...] = (
     _rule(
@@ -235,6 +250,18 @@ _BOARDS: tuple[tuple[str, str, str, str], ...] = (
         "https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
         '?finder=ById;Id="{g1}"&expand=all',
     ),
+    (
+        "eightfold.ai",
+        r"/careers/job/(\d+)",
+        "eightfold",
+        "https://{host}/api/apply/v2/jobs/{g1}?domain={host}",
+    ),
+    (
+        "icims.com",
+        r"/jobs/(\d+)",
+        "icims",
+        "https://{host}/jobs/{g1}/job?in_iframe=1",
+    ),
 )
 
 
@@ -251,8 +278,15 @@ def _hosted_at(host: str, domain: str) -> bool:
     return host == domain or host.endswith(f".{domain}")
 
 
-def _resolve(url: str) -> tuple[str, str] | None:
-    """Return (api_url, board_kind) for *url*, or None when it is unrecognised."""
+def _resolve(url: str) -> tuple[str, str, str] | None:
+    """Return (api_url, board_kind, hint) for *url*, or None when unrecognised.
+
+    *hint* identifies which posting to pick out of a response that carries more
+    than one. Ashby has no per-posting endpoint, so its template fetches the
+    whole board and the hint is the posting's own id. Without it ``_unpack``
+    would read whichever job the board happens to list first, and screen a
+    posting the caller never asked about.
+    """
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
         return None
@@ -261,15 +295,17 @@ def _resolve(url: str) -> tuple[str, str] | None:
     host, path = (parsed.hostname or ""), parsed.path
 
     if _hosted_at(host, "myworkdayjobs.com") or _hosted_at(host, "myworkdaysite.com"):
-        return _workday(host, path), "workday"
+        return _workday(host, path), "workday", ""
 
     for marker, pattern, kind, template in _BOARDS:
         if not _hosted_at(host, marker):
             continue
         match = re.search(pattern, path)
         if match:
-            slots = {f"g{i}": g for i, g in enumerate(match.groups(), start=1)}
-            return template.format(host=host, **slots), kind
+            groups = match.groups()
+            slots = {f"g{i}": g for i, g in enumerate(groups, start=1)}
+            hint = groups[1] if kind == "ashby" and len(groups) > 1 else ""
+            return template.format(host=host, **slots), kind, hint
     return None
 
 
@@ -287,9 +323,12 @@ def _strip(markup: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", " ", markup))
 
 
-def _unpack(kind: str, body: str) -> tuple[str, str]:
-    """Return (title, description_text) for a board response."""
-    if kind == "raw":
+def _unpack(kind: str, body: str, hint: str = "") -> tuple[str, str]:
+    """Return (title, description_text) for a board response.
+
+    *hint* picks one posting out of a multi-posting response. See ``_resolve``.
+    """
+    if kind in ("raw", "icims"):
         return "", _strip(body)
 
     data: Any = json.loads(body)
@@ -310,10 +349,20 @@ def _unpack(kind: str, body: str) -> tuple[str, str]:
         items = data.get("items") or [{}]
         item = items[0]
         return item.get("Title", ""), _strip(item.get("ExternalDescriptionStr", ""))
+    if kind == "eightfold":
+        job = data.get("job") if isinstance(data.get("job"), dict) else data
+        return job.get("name", "") or job.get("title", ""), _strip(job.get("job_description", ""))
     if kind == "ashby":
         jobs = data.get("jobs", [])
-        first = jobs[0] if jobs else {}
-        return first.get("title", ""), _strip(first.get("descriptionHtml", ""))
+        # The board carries every open role, so take the one the URL named.
+        # Falling back to the first would screen an unrelated posting and
+        # report its blockers as if they were this one's.
+        match = next((j for j in jobs if j.get("id") == hint), None) if hint else None
+        if match is None:
+            if hint:
+                raise KeyError(f"ashby posting {hint} not on this board")
+            match = jobs[0] if jobs else {}
+        return match.get("title", ""), _strip(match.get("descriptionHtml", ""))
     return "", _strip(body)
 
 
@@ -344,16 +393,81 @@ def screen_text(text: str, rules: tuple[Rule, ...] = DEFAULT_RULES) -> Verdict:
     sentences = [s.strip() for s in _SENTENCE.findall(text)]
     verdict = Verdict(Status.ELIGIBLE)
     for rule in rules:
-        for sentence in sentences:
-            if rule.pattern.search(sentence):
-                quote = re.sub(r"\s+", " ", sentence)[:300]
-                target = verdict.blockers if rule.blocking else verdict.cautions
-                target.append((rule.explain, quote))
-                break
+        for index, sentence in enumerate(sentences):
+            if not rule.pattern.search(sentence):
+                continue
+            if rule.name == "no_sponsorship":
+                window = " ".join(sentences[index : index + 2])
+                if _SPONSORSHIP_EXCEPTION.search(window):
+                    verdict.cautions.append(
+                        (
+                            "sponsorship is excluded but the posting names an exception "
+                            "for candidates already authorised, so read it before skipping",
+                            re.sub(r"\s+", " ", window)[:300],
+                        )
+                    )
+                    break
+            quote = re.sub(r"\s+", " ", sentence)[:300]
+            target = verdict.blockers if rule.blocking else verdict.cautions
+            target.append((rule.explain, quote))
+            break
 
     if verdict.blockers:
         verdict.status = Status.BLOCKED
     return verdict
+
+
+#: Where a posting states the graduation window it will accept.
+_GRADUATION_ANCHOR = re.compile(
+    r"graduat\w*|degree conferral|conferral date|complet\w+ (?:your |their )?degree",
+    re.I,
+)
+_YEAR = re.compile(r"\b(20[2-3]\d)\b")
+#: "December 2027 or later" has no upper bound, so a later conferral still fits.
+_OPEN_ENDED = re.compile(r"or (?:later|after|beyond)|onwards?|and beyond", re.I)
+#: A posting that wants the student back in class afterwards states no year.
+_RETURNING = re.compile(
+    r"return(?:ing)? to (?:school|your degree|a degree|university|studies)"
+    r"|must be enrolled[^.]{0,60}(?:following|after) the internship"
+    r"|continuing (?:your )?(?:studies|education) after",
+    re.I,
+)
+
+
+def graduation_window(text: str) -> tuple[set[int], bool]:
+    """Return the graduation years *text* names, and whether it is open-ended.
+
+    Postings write the window as a range: "Fall/Winter 2027 or Spring/Summer
+    2028", "December 2027 through June 2028". Reading only the first year a
+    clause contains rules out candidates the posting actually wants, so every
+    year in the clause is collected.
+
+    An empty set means the posting never states a window, which is not the
+    same as stating one the reader misses.
+    """
+    years: set[int] = set()
+    open_ended = False
+    for match in _GRADUATION_ANCHOR.finditer(text):
+        clause = text[match.start() : match.end() + 200]
+        found = {int(y) for y in _YEAR.findall(clause)}
+        if found:
+            years |= found
+            open_ended = open_ended or bool(_OPEN_ENDED.search(clause))
+    return years, open_ended
+
+
+def graduation_excluded(text: str, grad_year: int) -> bool:
+    """True when *text* names a graduation window that *grad_year* misses.
+
+    False whenever the posting is silent, open-ended, or asks for someone
+    returning to study, because none of those rule the candidate out.
+    """
+    years, open_ended = graduation_window(text)
+    if not years or grad_year in years or _RETURNING.search(text):
+        return False
+    if open_ended and grad_year >= max(years):
+        return False
+    return max(years) < grad_year
 
 
 def _screen_title(verdict: Verdict, *titles: str) -> None:
@@ -381,7 +495,7 @@ def screen_url(url: str, *, title: str = "", timeout: float = 30.0) -> Verdict:
     already rules the user out.
     """
     resolved = _resolve(url)
-    api_url, kind = resolved if resolved else (url, "raw")
+    api_url, kind, hint = resolved if resolved else (url, "raw", "")
     headers = dict(_UA)
     if kind == "oracle":
         headers["REST-Framework-Version"] = "4"
@@ -389,7 +503,7 @@ def screen_url(url: str, *, title: str = "", timeout: float = 30.0) -> Verdict:
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True, headers=headers) as client:
             body = client.get(api_url).raise_for_status().text
-        board_title, text = _unpack(kind, body)
+        board_title, text = _unpack(kind, body, hint)
     except (httpx.HTTPError, json.JSONDecodeError, KeyError, IndexError) as exc:
         logger.debug("eligibility: {} unreadable via {}: {}", url, kind, exc)
         verdict = Verdict(Status.UNKNOWN, source=kind, detail=f"{type(exc).__name__}: {exc}")
