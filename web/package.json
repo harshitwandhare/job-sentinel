@@ -17,15 +17,15 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "framer-motion": "14.14.0",
-    "lucide-react": "1.78.0",
+    "lucide-react": "1.84.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tailwind-merge": "3.7.1",
+    "tailwind-merge": "3.7.2",
     "three": "^0.187.0"
   },
   "overrides": {
-    "postcss": "8.5.33",
+    "postcss": "8.5.34",
     "sharp": "0.35.5",
     "brace-expansion@1": "1.1.21",
     "brace-expansion@2": "2.1.7",
@@ -36,15 +36,15 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/node": "26.6.6",
-    "@types/react": "19.3.0",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "autoprefixer": "10.7.0",
-    "eslint": "^10.15.0",
+    "autoprefixer": "10.7.1",
+    "eslint": "^10.16.0",
     "eslint-config-next": "^16.4.4",
-    "postcss": "8.5.33",
+    "postcss": "8.5.34",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
