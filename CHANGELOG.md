@@ -14,6 +14,14 @@ Versions follow [Semantic Versioning](https://semver.org):
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-05
+
+### Added
+
+- **Three job sources**: the Y Combinator jobs board, Jobicy, and LinkedIn's
+  signed-out guest search. LinkedIn is off by default because it throttles hard.
+- **Eightfold and iCIMS** postings are read through their own APIs when screened.
+
 ### Fixed
 
 - **Y Combinator source** stopped at 35 postings: the role pages ignore
@@ -21,6 +29,14 @@ Versions follow [Semantic Versioning](https://semver.org):
   list. It now reads the per-city engineering pages and drops other roles.
 - **Jobicy source** showed HTML entities in company names and titles
   (`hims &#038; hers`).
+- **Ashby screening read the wrong job.** Every Ashby posting was judged against
+  whichever role the board listed first.
+- **A work authorization requirement mentioning "U.S." screened as eligible**,
+  because the stops in the abbreviation split the sentence in two.
+- A sponsorship denial that names its own exception is now a caution rather than
+  a blocker, and graduation windows written as ranges are read whole.
+- **Dependency advisories.** Cleared the published advisories against filelock,
+  cross-spawn and minimatch.
 
 ## [1.5.0] - 2026-11-24
 
@@ -638,7 +654,8 @@ supply-chain, license, web build).
 
 ---
 
-[Unreleased]: https://github.com/harshitwandhare/job-sentinel/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/harshitwandhare/job-sentinel/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/harshitwandhare/job-sentinel/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/harshitwandhare/job-sentinel/compare/v1.4.4...v1.5.0
 [1.4.4]: https://github.com/harshitwandhare/job-sentinel/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/harshitwandhare/job-sentinel/compare/v1.4.2...v1.4.3
