@@ -11,6 +11,7 @@ Endpoint: GET https://jobicy.com/api/v2/remote-jobs
 
 from __future__ import annotations
 
+import html
 from typing import Any
 
 from loguru import logger
@@ -74,14 +75,15 @@ class JobicySource(JobSource):
     @staticmethod
     def _haystack(item: dict[str, Any]) -> str:
         level = item.get("jobLevel")
-        return " ".join(
+        text = " ".join(
             [
                 str(item.get("jobTitle", "")),
                 str(item.get("companyName", "")),
                 str(item.get("jobExcerpt", "")),
                 " ".join(str(x) for x in level) if isinstance(level, list) else str(level or ""),
             ]
-        ).lower()
+        )
+        return html.unescape(text).lower()
 
     def _to_posting(self, item: dict[str, Any], seen: set[str]) -> JobPosting | None:
         job_id = str(item.get("id", ""))
@@ -91,9 +93,9 @@ class JobicySource(JobSource):
         industry = item.get("jobIndustry")
         return self._posting(
             native_id=job_id,
-            title=str(item.get("jobTitle", "")),
-            employer=str(item.get("companyName", "")),
-            location=str(item.get("jobGeo", "")),
+            title=html.unescape(str(item.get("jobTitle", ""))),
+            employer=html.unescape(str(item.get("companyName", ""))),
+            location=html.unescape(str(item.get("jobGeo", ""))),
             job_type=", ".join(str(t) for t in item.get("jobType") or []),
             posted_date=str(item.get("pubDate", "")),
             apply_url=str(item.get("url", "")),

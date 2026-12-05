@@ -14,6 +14,14 @@ Versions follow [Semantic Versioning](https://semver.org):
 
 ## [Unreleased]
 
+### Fixed
+
+- **Y Combinator source** stopped at 35 postings: the role pages ignore
+  `?page=` and three of the four role slugs fell back to the same engineering
+  list. It now reads the per-city engineering pages and drops other roles.
+- **Jobicy source** showed HTML entities in company names and titles
+  (`hims &#038; hers`).
+
 ## [1.5.0] - 2026-11-24
 
 ### Added
