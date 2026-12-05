@@ -74,11 +74,28 @@ class TestYCombinator:
         assert YCombinatorSource().search(JobQuery(keywords="fortran", limit=5)) == []
 
     @respx.mock
-    def test_the_same_posting_on_two_role_pages_is_returned_once(self) -> None:
+    def test_the_same_posting_on_two_pages_is_returned_once(self) -> None:
         respx.get(url__startswith="https://www.ycombinator.com/jobs/role/").mock(
             return_value=httpx.Response(200, text=_yc_page([YC_JOB]))
         )
         assert len(YCombinatorSource().search(JobQuery(limit=20))) == 1
+
+    @respx.mock
+    def test_city_pages_add_engineering_rows_only(self) -> None:
+        base = "https://www.ycombinator.com/jobs/role/software-engineer"
+        seattle = [
+            {**YC_JOB, "id": 2, "role": "eng"},
+            {**YC_JOB, "id": 3, "role": "sales", "title": "Account Executive"},
+        ]
+        respx.get(base + "/seattle").mock(return_value=httpx.Response(200, text=_yc_page(seattle)))
+        # One broken page must not cost the ones after it.
+        respx.get(base + "/remote").mock(return_value=httpx.Response(500))
+        respx.get(url__startswith=base).mock(
+            return_value=httpx.Response(200, text=_yc_page([{**YC_JOB, "id": 1, "role": "eng"}]))
+        )
+        results = YCombinatorSource().search(JobQuery(limit=20))
+
+        assert [job.posting_id for job in results] == ["ycombinator:1", "ycombinator:2"]
 
 
 JOBICY_PAYLOAD = {
@@ -112,6 +129,20 @@ class TestJobicy:
         assert job.title == "Backend Engineer Intern"
         assert job.employer == "Globex"
         assert job.raw_data["is_remote"] is True
+
+    @respx.mock
+    def test_entities_in_names_are_decoded(self) -> None:
+        job = {
+            **JOBICY_PAYLOAD["jobs"][0],
+            "jobTitle": "QA &#038; Release Intern",
+            "companyName": "hims &#038; hers",
+        }
+        respx.get(url__startswith="https://jobicy.com/api/v2/remote-jobs").mock(
+            return_value=httpx.Response(200, json={"jobs": [job]})
+        )
+        results = JobicySource().search(JobQuery(keywords="hims & hers", limit=5))
+
+        assert [(r.title, r.employer) for r in results] == [("QA & Release Intern", "hims & hers")]
 
     @respx.mock
     def test_us_location_asks_for_the_usa_geo_slug(self) -> None:

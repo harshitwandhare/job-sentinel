@@ -13,7 +13,11 @@ Worth having because YC companies rarely appear on the student aggregators.
 They post to their own board and to Work at a Startup, and both are invisible
 to a Greenhouse or Lever sweep.
 
-Endpoint: GET https://www.ycombinator.com/jobs/role/<role>?page=<n>
+A role page holds a few dozen rows and ignores ``?page=``, and a role slug YC
+does not know is answered with the engineering list instead of a 404. The
+extra coverage comes from the per-city pages, which mix in other roles.
+
+Endpoint: GET https://www.ycombinator.com/jobs/role/software-engineer/<location>
 """
 
 from __future__ import annotations
@@ -27,12 +31,18 @@ from loguru import logger
 
 from job_sentinel.sources.base import JobPosting, JobQuery, JobSource
 
-#: YC groups postings under a handful of role slugs. Engineering first.
-DEFAULT_ROLES: tuple[str, ...] = (
-    "software-engineer",
-    "machine-learning",
-    "devops",
-    "data-science",
+#: Suffixes of the engineering board. The bare page comes first.
+LOCATION_PAGES: tuple[str, ...] = (
+    "",
+    "/remote",
+    "/san-francisco",
+    "/new-york",
+    "/seattle",
+    "/los-angeles",
+    "/austin",
+    "/boston",
+    "/chicago",
+    "/india",
 )
 
 _DATA_PAGE = re.compile(r'data-page="(.*?)"\s*>', re.S)
@@ -48,8 +58,7 @@ class YCombinatorSource(JobSource):
     default_enabled = True
     homepage = "https://www.ycombinator.com/jobs"
 
-    _BASE = "https://www.ycombinator.com/jobs/role/{role}?page={page}"
-    _MAX_PAGES = 5
+    _BASE = "https://www.ycombinator.com/jobs/role/software-engineer"
 
     def search(self, query: JobQuery) -> list[JobPosting]:
         keywords = query.keywords.lower()
@@ -57,35 +66,28 @@ class YCombinatorSource(JobSource):
         seen: set[int] = set()
 
         with self._client() as client:
-            for role in DEFAULT_ROLES:
-                for page in range(1, self._MAX_PAGES + 1):
-                    url = self._BASE.format(role=role, page=page)
-                    try:
-                        resp = client.get(url)
-                        resp.raise_for_status()
-                        postings = self._extract(resp.text)
-                    except Exception as exc:
-                        logger.warning("ycombinator: {} page {} failed — {}", role, page, exc)
-                        break
-                    if not postings:
-                        break
+            for suffix in LOCATION_PAGES:
+                try:
+                    resp = client.get(self._BASE + suffix)
+                    resp.raise_for_status()
+                    postings = self._extract(resp.text)
+                except Exception as exc:
+                    logger.warning("ycombinator: {} failed — {}", suffix or "/", exc)
+                    continue
 
-                    fresh = 0
-                    for item in postings:
-                        job_id = item.get("id")
-                        if not isinstance(job_id, int) or job_id in seen:
-                            continue
-                        seen.add(job_id)
-                        fresh += 1
-                        posting = self._to_posting(item)
-                        if keywords and keywords not in self._haystack(item):
-                            continue
-                        results.append(posting)
-                        if len(results) >= query.limit:
-                            return results
-                    # A page that adds nothing new means the board has looped.
-                    if fresh == 0:
-                        break
+                for item in postings:
+                    job_id = item.get("id")
+                    if not isinstance(job_id, int) or job_id in seen:
+                        continue
+                    seen.add(job_id)
+                    # City pages carry sales, design and the rest as well.
+                    if item.get("role", "eng") != "eng":
+                        continue
+                    if keywords and keywords not in self._haystack(item):
+                        continue
+                    results.append(self._to_posting(item))
+                    if len(results) >= query.limit:
+                        return results
 
         return results
 
