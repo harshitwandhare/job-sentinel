@@ -694,6 +694,99 @@ def apply_find(
         console.print(f"  [green]queued[/]  {queued.employer} — {queued.title}")
 
 
+@apply_app.command("import")
+def apply_import(
+    path: Path = typer.Argument(  # noqa: B008 — typer reads the default at decoration time
+        ..., help="JSON file of screened postings"
+    ),
+    blocked: bool = typer.Option(
+        False, "--blocked", help="Import postings the screen ruled out too"
+    ),
+    limit: int = typer.Option(0, "--limit", help="Stop after this many. 0 means all."),
+) -> None:
+    """Queue postings from a screening run done outside this tool.
+
+    ``apply find`` searches and screens in one pass, which is the normal
+    route. This is for the other case: a list already gathered and screened
+    somewhere else, which would otherwise have to be re-fetched posting by
+    posting just to reach the tracker.
+
+    Expects a JSON array of objects carrying at least ``url``. ``company`` or
+    ``employer``, ``title``, ``location`` and ``verdict`` are used when
+    present. A posting already tracked in any stage is skipped, so re-running
+    an import does not resurrect something already rejected.
+    """
+    import json
+
+    from job_sentinel.config.settings import get_settings
+    from job_sentinel.core.models import Application, ApplicationStage
+    from job_sentinel.db.repository import JobRepository
+
+    if not path.is_file():
+        console.print(f"[red]No such file:[/] {path}")
+        raise typer.Exit(1)
+
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        console.print(f"[red]Could not read {path.name}:[/] {exc}")
+        raise typer.Exit(1) from exc
+
+    if not isinstance(rows, list):
+        console.print("[red]Expected a JSON array of postings.[/]")
+        raise typer.Exit(1)
+
+    repo = JobRepository(get_settings().db_path)
+    try:
+        known = {a.url.strip().lower() for a in repo.list_applications(limit=100_000) if a.url}
+        added = skipped = duplicate = 0
+
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            url = str(row.get("url") or "").strip()
+            if not url:
+                continue
+
+            verdict = str(row.get("verdict") or "").upper()
+            # A blocked posting is excluded by its own text. Importing it
+            # would put it in front of the filler, which is the opposite of
+            # what screening was for.
+            if verdict == "BLOCK" and not blocked:
+                skipped += 1
+                continue
+
+            if url.lower() in known:
+                duplicate += 1
+                continue
+
+            repo.create_application(
+                Application(
+                    title=str(row.get("title") or ""),
+                    employer=str(row.get("company") or row.get("employer") or ""),
+                    location=str(row.get("location") or ""),
+                    url=url,
+                    source=str(row.get("source") or path.stem),
+                    stage=ApplicationStage.SAVED,
+                    notes=f"Imported from {path.name}"
+                    + (f", screened {verdict}" if verdict else ""),
+                )
+            )
+            known.add(url.lower())
+            added += 1
+            if limit and added >= limit:
+                break
+    finally:
+        repo.close()
+
+    console.print(
+        f"[green]{added} queued[/], [dim]{duplicate} already tracked, "
+        f"{skipped} blocked by the screen[/]"
+    )
+    if added:
+        console.print("[dim]Open the extension's apply queue and press Load from tracker.[/]")
+
+
 @apply_app.command("queue")
 def apply_queue(limit: int = typer.Option(25, "--limit", help="How many to show")) -> None:
     """Applications waiting to be filled."""
