@@ -13,9 +13,7 @@ import json
 
 import pytest
 
-mcp_server = pytest.importorskip(
-    "job_sentinel.mcp_server", reason="the mcp extra is not installed"
-)
+mcp_server = pytest.importorskip("job_sentinel.mcp_server", reason="the mcp extra is not installed")
 
 
 @pytest.fixture
