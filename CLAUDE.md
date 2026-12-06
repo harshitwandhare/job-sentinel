@@ -14,6 +14,7 @@ authorship/quality contract (owner-authored commits, NO AI co-author trailers or
 .venv\Scripts\python.exe -m ruff check . ; .venv\Scripts\python.exe -m ruff format --check .
 .venv\Scripts\python.exe -m mypy src/              # strict mode
 cd web; npm run dev | build | typecheck            # no eslint configured
+.venv\Scripts\python.exe -m job_sentinel.mcp_server  # MCP over stdio (extra: mcp)
 node --test "tests/extension/*.test.js"            # apply-queue state machine
 ```
 
@@ -165,6 +166,13 @@ collects what they report, and `extension/queue.html` is the panel over it. The
 rules it runs on live in `extension/queue-core.js` so they can be tested with
 `node --test` instead of a faked browser, and the panel loads the same file
 rather than keeping a second copy of the state names.
+
+`mcp_server.py` is the same capability as MCP tools, so any agent can drive
+it: `job-sentinel-mcp` over stdio, behind the optional `mcp` extra. Eleven
+tools covering the queue, the run, the answer bank and the receipts. **There
+is deliberately no submit tool** and a test asserts there never is one: an
+agent that can submit can send four hundred applications off a misread
+instruction. `tests/unit/test_mcp_server.py` holds that line.
 
 `/apply-run` and `/fill-application` in `.claude/commands/` document the loop,
 and a plain-English request to find or apply to jobs should reach it too rather

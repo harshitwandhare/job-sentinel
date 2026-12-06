@@ -91,6 +91,11 @@ sources = [
   # Opt-in scraper backend — scraping may violate target-site ToS; use deliberately
   "python-jobspy>=1.1.79",
 ]
+mcp = [
+  # Job Sentinel as tools any agent can call. Optional: the CLI and the API
+  # work without it, and it pulls an async server stack most users do not need.
+  "mcp>=2.3",
+]
 apify = [
   # Reserved for future Apify cloud-actor integration
   "apify-client>=1.7",
@@ -103,6 +108,7 @@ docs = [
 ]
 
 [project.scripts]
+job-sentinel-mcp = "job_sentinel.mcp_server:main"
 job-sentinel = "job_sentinel.__main__:app"
 
 [project.urls]

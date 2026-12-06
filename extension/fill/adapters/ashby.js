@@ -50,6 +50,12 @@
    * Verified against a live Ashby form on 2026-12-06: Gender, Race, Veteran
    * Status, work authorisation and three preference checklists all resolve.
    */
+  /** The text of one choice, from the label wired to it. */
+  function optionLabel(input) {
+    const own = input.id ? document.querySelector(`label[for="${CSS.escape(input.id)}"]`) : null;
+    return visibleText(own || input.closest("label") || input.parentElement);
+  }
+
   function groupQuestion(group, members) {
     const own = new Set(members.map((m) => m.id).filter(Boolean));
     for (const label of group.querySelectorAll("label")) {
@@ -154,7 +160,10 @@
               label,
               kind: el.type,
               el: entry,
-              options: members.map((m) => visibleText(m.closest("label") || m.parentElement)),
+              // The choice is in the label wired to that input, not in the
+              // input's own wrapper, which on Ashby holds nothing readable
+              // and made every option come back as an empty string.
+              options: members.map((m) => optionLabel(m)),
               members,
             });
             continue;
