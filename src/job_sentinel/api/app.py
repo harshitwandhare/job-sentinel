@@ -602,20 +602,35 @@ def create_app(
         return out
 
     @app.get("/api/answers/resume")
-    def answers_resume(title: str) -> dict[str, Any]:
-        """Which stored resume the routing rules pick for a job title.
+    def answers_resume(title: str, description: str = "") -> dict[str, Any]:
+        """Which stored resume the routing rules pick for a posting, and why.
+
+        ``description`` is optional and weighted far below the title, because
+        every posting's body mentions the whole stack. The reason is returned
+        so the overlay can name the variant before attaching it: a silently
+        wrong resume is invisible once the application is sent.
 
         ``path`` and ``exists`` are filled in when the bank sets a
         ``resume_root``; without one the caller is told to pick a file itself
         rather than being handed a guessed location.
         """
         bank = load_answers(answers_path)
-        resolved = bank.resume_path_for(title)
+        route = bank.route_resume(title, description)
+        resolved = (
+            Path(bank.resume_root).expanduser() / route.file
+            if route.file and bank.resume_root
+            else None
+        )
         return {
             "title": title,
-            "file": bank.resume_for(title),
+            "file": route.file,
             "path": str(resolved) if resolved else None,
             "exists": bool(resolved and resolved.is_file()),
+            "reason": route.reason,
+            "matched": route.matched,
+            "ambiguous": route.ambiguous,
+            "fallback": route.fallback,
+            "confident": route.confident,
         }
 
     @app.post("/api/apply/find")

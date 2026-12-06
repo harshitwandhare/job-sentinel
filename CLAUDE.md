@@ -101,7 +101,7 @@ scripts/           check_licenses.py (CI); diagnose_*.py are untracked one-off d
   - `documents` (GET list, GET `/{id}/file`, DELETE `/{id}`)
   - `sources` (GET status), `sources/config` (PUT), `sources/search` (POST), `sources/company` (POST)
   - `interview/questions` (POST — local-LLM mock questions, deterministic fallback)
-  - `answers`, `answers/match`, `answers/resume`
+  - `answers`, `answers/match`, `answers/resume` (routes + reason)
   - `fieldmap` (GET), `fieldmap/learn` (POST), `fieldmap/{label}` (DELETE)
   - `apply/find` (POST), `apply/queue` (GET)
   - `fill/bundle.js` and `fill/{name}` (the browser filler's own scripts)
