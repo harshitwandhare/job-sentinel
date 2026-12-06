@@ -73,6 +73,7 @@ from job_sentinel.profile import (
 )
 
 if TYPE_CHECKING:
+    from job_sentinel.core.runner import ApplyRunner
     from job_sentinel.documents.llm import OllamaClient
     from job_sentinel.documents.tailor import Tailor
 
@@ -256,6 +257,39 @@ class ObservedField(BaseModel):
     reason: str = ""
     kind: str = "text"
     private: bool = False
+
+
+class RunPosting(BaseModel):
+    """One posting to open in the headed run."""
+
+    url: str
+    title: str = ""
+    company: str = ""
+
+
+class RunStartRequest(BaseModel):
+    """Start, or add to, a headed filling run."""
+
+    #: How many queued postings to take when none are named.
+    limit: int = 25
+    #: Tabs open at once. Each is a live page, so this is not a throughput dial.
+    concurrency: int = 5
+    #: Named postings instead of the tracker's queue.
+    postings: list[RunPosting] = Field(default_factory=list)
+
+
+class RunAnswerRequest(BaseModel):
+    """An answer to a question that stopped a tab."""
+
+    label: str
+    value: str
+    kind: str = "text"
+    #: Store it in the bank so no later form asks again. The default, since
+    #: that is the whole reason a tab stops rather than skipping the field.
+    remember: bool = True
+    #: An empty value records that this question is deliberately left to the
+    #: applicant. The note says why, and the overlay shows it.
+    note: str = ""
 
 
 class ReceiptReport(BaseModel):
@@ -729,6 +763,105 @@ def create_app(
             "fallback": route.fallback,
             "confident": route.confident,
         }
+
+    # ── the headed run ────────────────────────────────────────────────────
+    #
+    # These drive a real browser on this machine. There is deliberately no
+    # route that submits an application: the only path to that is the Submit
+    # button in a tab's own overlay, which calls into the runner process
+    # directly. Nothing reachable over HTTP can send an application.
+
+    def _runner() -> ApplyRunner:
+        from job_sentinel.core.runner import get_runner
+
+        return get_runner(
+            answers_path=answers_path,
+            gaps_path=gaps_path,
+            receipts_path=receipts_path,
+        )
+
+    @app.post("/api/apply/run/start")
+    async def apply_run_start(req: RunStartRequest) -> dict[str, Any]:
+        """Open a browser and start filling the queued postings.
+
+        The postings come from the tracker unless the caller names its own,
+        which is how a single posting gets opened without disturbing a run.
+        """
+        from job_sentinel.config.settings import get_settings
+        from job_sentinel.core.models import ApplicationStage
+        from job_sentinel.db.repository import JobRepository
+
+        postings: list[dict[str, str]] = [p.model_dump() for p in req.postings]
+        if not postings:
+            repo = JobRepository(get_settings().db_path)
+            try:
+                saved = repo.list_applications(stage=ApplicationStage.SAVED, limit=req.limit)
+            finally:
+                repo.close()
+            postings = [
+                {"url": a.url, "title": a.title, "company": a.employer}
+                for a in saved
+                if a.url and not getattr(a, "filled", False)
+            ]
+        if not postings:
+            raise HTTPException(status_code=409, detail="nothing is queued to apply to")
+        try:
+            return await _runner().start(postings, concurrency=req.concurrency)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.get("/api/apply/run/status")
+    def apply_run_status() -> dict[str, Any]:
+        """Every open tab, and every question waiting on an answer."""
+        return _runner().status()
+
+    @app.post("/api/apply/run/answer")
+    async def apply_run_answer(req: RunAnswerRequest) -> dict[str, Any]:
+        """Answer a question that stopped a tab, and let it carry on.
+
+        Stored in the answer bank by default, because the point of stopping
+        rather than skipping is that the same question is never asked twice.
+        """
+        try:
+            return await _runner().answer(
+                req.label,
+                req.value,
+                kind=req.kind,
+                remember=req.remember,
+                note=req.note,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/apply/run/rescan")
+    async def apply_run_rescan(tab: str) -> dict[str, Any]:
+        """Fill one tab again, picking up anything answered since."""
+        try:
+            return await _runner().rescan(tab)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/apply/run/skip")
+    async def apply_run_skip(tab: str) -> dict[str, Any]:
+        """Give up on one posting and open the next in its place."""
+        try:
+            return await _runner().skip(tab)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/apply/run/shot")
+    async def apply_run_shot(tab: str) -> Response:
+        """A PNG of one tab, so the run can be watched from elsewhere."""
+        try:
+            png = await _runner().screenshot(tab)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return Response(content=png, media_type="image/png")
+
+    @app.post("/api/apply/run/stop")
+    async def apply_run_stop() -> dict[str, Any]:
+        """Close the browser. Anything unsubmitted stays unsubmitted."""
+        return await _runner().stop()
 
     @app.post("/api/apply/receipt")
     def post_receipt(req: ReceiptReport) -> dict[str, Any]:

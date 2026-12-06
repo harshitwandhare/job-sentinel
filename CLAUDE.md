@@ -106,6 +106,9 @@ scripts/           check_licenses.py (CI); diagnose_*.py are untracked one-off d
     `answers/gaps` (GET/POST)
   - `fieldmap` (GET), `fieldmap/learn` (POST), `fieldmap/{label}` (DELETE)
   - `apply/find` (POST), `apply/queue` (GET)
+  - `apply/receipt` (POST), `apply/receipts` (GET), `apply/receipt/submitted` (POST)
+  - `apply/run/{start,status,answer,rescan,skip,shot,stop}` — the headed
+    browser. **No submit route exists, on purpose**: see below
   - `fill/bundle.js` and `fill/{name}` (the browser filler's own scripts)
   - `auth/{status,login,users}`, `health`
 - Adapters are plugins: subclass `SiteAdapter` in `adapters/sites/`, register in registry;
@@ -164,7 +167,34 @@ rather than keeping a second copy of the state names.
 and a plain-English request to find or apply to jobs should reach it too rather
 than being answered from scratch.
 
-Creating accounts, email and SMS verification, CAPTCHAs and the submit click
-stay with the user, by design. Applications go one at a time: each needs a real
-browser tab, and some dropdowns only respond to real clicks, so a run of five is
-five sequential passes rather than five at once.
+`core/runner.py` is the layer that replaced the extension panel. It owns one
+headed Chromium (async Playwright, persistent profile at `data/browser-profile`)
+and is driven entirely over HTTP, so the run is controlled from somewhere else
+and the only thing needing a person at the machine is the submit click.
+
+Why Playwright beat the extension, both found by running real forms:
+
+- **Its input is trusted.** Greenhouse and Ashby dropdowns, and every file
+  picker, answer a real click and ignore a dispatched one. The extension had to
+  detect and report those; here `page.mouse.click` just works.
+- **No content security policy problem.** An employer's page forbids talking to
+  localhost, so a content script cannot reach the answer bank. Scripts injected
+  with `add_init_script` need no network at all.
+
+Rules it keeps, each load-bearing:
+
+- **Nothing submits but a person.** `ApplyRunner.submit` is reachable only from
+  the `__jsSubmit` binding, which is reachable only from the button in a tab's
+  own overlay. There is deliberately no API route to it.
+- **A question with no stored answer blocks its tab.** It surfaces in
+  `run/status`, gets answered through `run/answer`, is written to the bank, and
+  every tab waiting on it refills. Answering with an empty value records a
+  deliberate blank, which is the right outcome for anything posting-specific or
+  anything that would be untrue if invented.
+- **Never report a fill that did not happen.** A truncated value reads as done
+  and goes out wrong, so `_same_value` demands the whole answer and
+  `_click_through` clears a control rather than leaving it half typed.
+
+Creating accounts, email and SMS verification and CAPTCHAs stay with the user.
+Workday tenants put the form behind a sign-in, so the runner says so and waits
+rather than reporting an empty form.
