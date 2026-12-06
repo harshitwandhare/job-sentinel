@@ -21,6 +21,7 @@ Usage
 from __future__ import annotations
 
 import contextlib
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -581,6 +582,93 @@ def answers_forget(
         return
     save_fieldmap(learned)
     console.print(f"[green]Forgot[/] {label!r} on [cyan]{ats}[/]")
+
+
+@answers_app.command("gaps")
+def answers_gaps(
+    limit: int = typer.Option(30, "--limit", "-n", help="How many to show"),
+    resolve: str = typer.Option(
+        "", "--resolve", help="A recorded label to answer and drop from the log"
+    ),
+    value: str = typer.Option("", "--value", help="The answer to store for --resolve"),
+    field_id: str = typer.Option(
+        "", "--id", help="Field id to store it under. Derived from the label if omitted."
+    ),
+) -> None:
+    """Questions forms asked that the answer bank has no field for.
+
+    Answer the ones asked most often and they stop costing a minute each.
+    Without ``--resolve`` this only reports: nothing is written to the bank
+    by looking at it.
+    """
+    from job_sentinel.profile import (
+        AnswerField,
+        FieldKind,
+        load_answers,
+        load_gaps,
+        save_answers,
+        save_gaps,
+    )
+
+    log = load_gaps()
+
+    if resolve:
+        gap = log.find(resolve)
+        if gap is None:
+            console.print(f"[yellow]No recorded gap matching[/] {resolve!r}.")
+            raise typer.Exit(1)
+        if not value:
+            console.print(
+                "[red]--value is required to resolve a gap.[/] "
+                "The point of the log is that nobody guesses the answer."
+            )
+            raise typer.Exit(1)
+
+        slug = field_id or re.sub(r"[^a-z0-9]+", "_", gap.key).strip("_")[:40]
+        bank = load_answers()
+        if any(f.id == slug for f in bank.fields):
+            console.print(
+                f"[red]A field {slug!r} already exists.[/] Pass --id to store it under "
+                "another name, or edit the bank directly."
+            )
+            raise typer.Exit(1)
+
+        bank.fields.append(
+            AnswerField(
+                id=slug,
+                match=[gap.key],
+                kind=gap.kind if isinstance(gap.kind, FieldKind) else FieldKind.TEXT,
+                value=value,
+                options=gap.options,
+                note=f"Answered from a form gap seen {gap.seen}x.",
+            )
+        )
+        save_answers(bank)
+        log.drop(resolve)
+        save_gaps(log)
+        console.print(f"[green]Stored[/] {gap.label!r} as [cyan]{slug}[/] and dropped the gap.")
+        return
+
+    ranked = log.ranked()[:limit]
+    if not ranked:
+        console.print(
+            "[green]No unanswered questions recorded.[/] They are captured while the filler runs."
+        )
+        return
+
+    console.print(f"[bold]{len(log.gaps)} unanswered questions[/], most asked first:\n")
+    for gap in ranked:
+        tag = "[magenta]free text[/]" if gap.is_free_text else f"[dim]{gap.kind}[/]"
+        console.print(f"[cyan]{gap.seen:>3}x[/]  {gap.label}  {tag}")
+        if gap.options:
+            shown = ", ".join(gap.options[:6])
+            more = f" (+{len(gap.options) - 6} more)" if len(gap.options) > 6 else ""
+            console.print(f"       [dim]options: {shown}{more}[/]")
+    console.print('\n[dim]Answer one with: answers gaps --resolve "<label>" --value "<answer>"[/]')
+    if any(g.is_free_text for g in ranked):
+        console.print(
+            "[dim]Free-text questions need writing, not deriving. Nothing here will invent one.[/]"
+        )
 
 
 @apply_app.command("find")

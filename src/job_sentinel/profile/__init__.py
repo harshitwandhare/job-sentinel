@@ -16,6 +16,14 @@ from job_sentinel.profile.fieldmap import (
     load_fieldmap,
     save_fieldmap,
 )
+from job_sentinel.profile.gaps import (
+    DEFAULT_GAPS_PATH,
+    Gap,
+    GapLog,
+    load_gaps,
+    record_gaps,
+    save_gaps,
+)
 from job_sentinel.profile.models import (
     Award,
     Basics,
@@ -37,6 +45,7 @@ from job_sentinel.profile.store import (
 __all__ = [
     "DEFAULT_ANSWERS_PATH",
     "DEFAULT_FIELDMAP_PATH",
+    "DEFAULT_GAPS_PATH",
     "DEFAULT_PROFILE_PATH",
     "AnswerBank",
     "AnswerField",
@@ -47,6 +56,8 @@ __all__ = [
     "Experience",
     "FieldKind",
     "FieldMap",
+    "Gap",
+    "GapLog",
     "LearnedLabel",
     "Profile",
     "Project",
@@ -56,8 +67,11 @@ __all__ = [
     "example_profile",
     "load_answers",
     "load_fieldmap",
+    "load_gaps",
     "load_profile",
+    "record_gaps",
     "save_answers",
     "save_fieldmap",
+    "save_gaps",
     "save_profile",
 ]

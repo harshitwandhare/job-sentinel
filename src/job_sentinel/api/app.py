@@ -46,6 +46,7 @@ from job_sentinel.documents.tailor import KeywordTailor, TailorResult
 from job_sentinel.profile import (
     DEFAULT_ANSWERS_PATH,
     DEFAULT_FIELDMAP_PATH,
+    DEFAULT_GAPS_PATH,
     DEFAULT_PROFILE_PATH,
     AnswerBank,
     FieldMap,
@@ -53,8 +54,11 @@ from job_sentinel.profile import (
     Profile,
     load_answers,
     load_fieldmap,
+    load_gaps,
     load_profile,
+    record_gaps,
     save_fieldmap,
+    save_gaps,
     save_profile,
 )
 
@@ -206,6 +210,27 @@ class AnswerMatchRequest(BaseModel):
     ats: str = "any"
 
 
+class ObservedGap(BaseModel):
+    """A question a form asked that the bank had no field for.
+
+    There is deliberately no ``value`` here. The capture path records the
+    question, never an answer, so nothing a page sends can end up stored as
+    the applicant's own answer.
+    """
+
+    label: str
+    kind: str = "text"
+    options: list[str] = Field(default_factory=list)
+    ats: str = "any"
+    url: str = ""
+
+
+class GapReport(BaseModel):
+    """Everything one filling pass could not answer."""
+
+    gaps: list[ObservedGap] = Field(default_factory=list)
+
+
 class AnswerMatch(BaseModel):
     """One label resolved against the answer bank.
 
@@ -336,11 +361,13 @@ def create_app(
     auth_dir: Path | None = None,
     answers_path: Path | None = None,
     fieldmap_path: Path | None = None,
+    gaps_path: Path | None = None,
 ) -> FastAPI:
     """Build the FastAPI app. Paths are injectable so tests stay isolated."""
     profile_path = profile_path or DEFAULT_PROFILE_PATH
     answers_path = answers_path or DEFAULT_ANSWERS_PATH
     fieldmap_path = fieldmap_path or DEFAULT_FIELDMAP_PATH
+    gaps_path = gaps_path or DEFAULT_GAPS_PATH
     db_path = db_path or (_DATA_DIR / "jobs.db")
     auth_dir = auth_dir or _DATA_DIR
 
@@ -600,6 +627,25 @@ def create_app(
         if touched:
             save_fieldmap(learned_map, fieldmap_path)
         return out
+
+    @app.post("/api/answers/gaps")
+    def record_answer_gaps(req: GapReport) -> dict[str, Any]:
+        """Record the questions a form asked that nothing in the bank answers.
+
+        Called once per filling pass rather than once per field. Writes only
+        the question: there is no path from here to a stored answer, which is
+        why a page being able to reach this endpoint is harmless.
+        """
+        log, added, bumped = record_gaps([g.model_dump() for g in req.gaps], path=gaps_path)
+        if added or bumped:
+            save_gaps(log, gaps_path)
+        return {"added": added, "already_known": bumped, "total": len(log.gaps)}
+
+    @app.get("/api/answers/gaps")
+    def list_answer_gaps(limit: int = 100) -> list[dict[str, Any]]:
+        """Unanswered questions, the ones asked most often first."""
+        log = load_gaps(gaps_path)
+        return [g.model_dump(mode="json") for g in log.ranked()[:limit]]
 
     @app.get("/api/answers/resume")
     def answers_resume(title: str, description: str = "") -> dict[str, Any]:
