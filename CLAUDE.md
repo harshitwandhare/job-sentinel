@@ -23,7 +23,7 @@ CLI commands: `run` (scheduler+bot), `scrape` (one cycle, default --dry-run), `l
 `resume init|import <pdf>|show|build|cover|doctor`,
 `apps list|add|stage|note|rm`, `docs list|rm`,
 `sources list|search|company`, `users add|list|remove`,
-`answers init|list|match|resume|learn|learned|forget`, `apply find|queue`.
+`answers init|list|match|resume|learn|learned|forget|gaps`, `apply find|queue`.
 
 ## Layout
 
@@ -54,7 +54,8 @@ src/job_sentinel/
   notifiers/       telegram.py (httpx), email.py (optional SMTP)
   profile/         models.py + store.py (data/profile.yaml universal profile),
                    answers.py (data/answers.yaml answer bank),
-                   fieldmap.py (data/fieldmap.yaml learned form wordings)
+                   fieldmap.py (data/fieldmap.yaml learned form wordings),
+                   gaps.py (data/answer-gaps.json questions no field answers)
   sources/         base.py (JobSource ABC, JobQuery, SourceError), registry.py + search.py
                    (aggregate_search, build_enabled_sources); no-key sources: remoteok.py,
                    themuse.py, arbeitnow.py, himalayas.py; keyed: adzuna.py, usajobs.py;
@@ -101,7 +102,7 @@ scripts/           check_licenses.py (CI); diagnose_*.py are untracked one-off d
   - `documents` (GET list, GET `/{id}/file`, DELETE `/{id}`)
   - `sources` (GET status), `sources/config` (PUT), `sources/search` (POST), `sources/company` (POST)
   - `interview/questions` (POST — local-LLM mock questions, deterministic fallback)
-  - `answers`, `answers/match`, `answers/resume`
+  - `answers`, `answers/match`, `answers/resume`, `answers/gaps` (GET/POST)
   - `fieldmap` (GET), `fieldmap/learn` (POST), `fieldmap/{label}` (DELETE)
   - `apply/find` (POST), `apply/queue` (GET)
   - `fill/bundle.js` and `fill/{name}` (the browser filler's own scripts)
