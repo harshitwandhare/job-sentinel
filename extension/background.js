@@ -122,6 +122,24 @@ async function fetchResume(title, description = "") {
   };
 }
 
+/**
+ * Mark a posting's receipt as submitted.
+ *
+ * Only ever reached from `queue/mark`, which only the panel sends, which only
+ * the applicant clicks. The filler has no path to this.
+ */
+async function markSubmitted(url) {
+  try {
+    await fetch(
+      `${await apiBase()}/api/apply/receipt/submitted?url=${encodeURIComponent(url)}`,
+      { method: "POST" },
+    );
+  } catch {
+    // No server, or no receipt for this posting. The queue row still moved,
+    // which is what the applicant is looking at.
+  }
+}
+
 // ── the pump ────────────────────────────────────────────────────────────────
 
 /**
@@ -275,7 +293,8 @@ async function handle(msg, sender) {
     case "queue/mark": {
       // The applicant saying what happened. `submitted` only ever arrives
       // from a human, never from the filler.
-      await patch(msg.rowId, { state: msg.state, note: msg.note || "" });
+      const row = await patch(msg.rowId, { state: msg.state, note: msg.note || "" });
+      if (row && msg.state === State.SUBMITTED) await markSubmitted(row.url);
       await pump();
       return {};
     }

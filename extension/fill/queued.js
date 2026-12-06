@@ -219,6 +219,44 @@
       : { label: found.label, kind: "file", value: null, why: result.reason };
   }
 
+  /**
+   * Write down what this pass did.
+   *
+   * Nothing in the run depends on this landing, so a stopped server costs the
+   * record and not the application. But without it there is no way to tell a
+   * form that filled correctly from one that filled wrongly, which over a few
+   * hundred applications is the difference between a tool and a liability.
+   *
+   * A private field's value is not sent. The receipt records that the
+   * question was answered, which is all it needs to prove.
+   */
+  async function recordReceipt({ filled, needsYou, notFilled, resume }) {
+    const row = (outcome) => (r) => ({
+      label: r.label,
+      outcome,
+      value: r.value || "",
+      reason: r.why || "",
+      kind: r.kind || "text",
+      private: Boolean(r.private),
+    });
+    try {
+      await post("/api/apply/receipt", {
+        url: location.href,
+        title: document.title,
+        ats: adapter.id,
+        resume: resume?.attached ? resume.value : "",
+        resume_reason: resume?.why || "",
+        fields: [
+          ...filled.map(row("filled")),
+          ...needsYou.map(row("needs_you")),
+          ...notFilled.map(row("not_filled")),
+        ],
+      });
+    } catch {
+      // An older API or a stopped server. The pass itself still stands.
+    }
+  }
+
   async function apply(plan) {
     const filled = [];
     const needsYou = [];
@@ -257,6 +295,8 @@
 
     const resume = await attachResume();
     if (resume) (resume.attached ? filled : needsYou).push(resume);
+
+    await recordReceipt({ filled, needsYou, notFilled, resume });
 
     overlay.setGroups({ filled, needsYou, notFilled });
     overlay.setCount(`${filled.length} filled`);
