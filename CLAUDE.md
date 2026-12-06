@@ -23,7 +23,7 @@ CLI commands: `run` (scheduler+bot), `scrape` (one cycle, default --dry-run), `l
 `resume init|import <pdf>|show|build|cover|doctor`,
 `apps list|add|stage|note|rm`, `docs list|rm`,
 `sources list|search|company`, `users add|list|remove`,
-`answers init|list|match|resume|learn|learned|forget|gaps`, `apply find|queue`.
+`answers init|list|match|resume|learn|learned|forget|gaps`, `apply find|import|queue|next|filled`.
 
 ## Layout
 
