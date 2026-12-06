@@ -433,6 +433,54 @@
     return true;
   }
 
+  /**
+   * Choices rendered as buttons rather than as radios.
+   *
+   * Ashby draws a yes/no question as two `<button>` elements with a hidden
+   * checkbox behind them, so every adapter walked straight past it and the
+   * work-authorisation and sponsorship questions were never scanned at all.
+   *
+   * `aria-pressed` is what makes this safe to detect. A toggle carries it
+   * from the start, which a Submit or Next button does not, so this cannot
+   * mistake the form's own controls for a question.
+   */
+  function toggleButtons(scope) {
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll("button[aria-pressed], [role='radio']")).filter(
+      (b) => !b.disabled && isVisible(b) && visibleText(b),
+    );
+  }
+
+  /**
+   * Press the choice reading `value`, and check it took.
+   *
+   * Verified rather than assumed: `aria-pressed` flips to "true" on the one
+   * that was chosen, so a click that the widget ignored is reported instead
+   * of counted as filled.
+   */
+  async function pressChoice(buttons, value) {
+    const want = String(value ?? "").trim();
+    if (!want) return { ok: false, reason: "no value given" };
+    const pick = (buttons || []).find((b) => optionMatches(visibleText(b), want));
+    if (!pick) {
+      const offered = (buttons || []).map((b) => visibleText(b)).join(", ");
+      return { ok: false, reason: `no choice reads "${want}" (offered: ${offered})` };
+    }
+    realClick(pick);
+    // Read back after the widget has re-rendered. Checking straight away
+    // reported three correctly pressed buttons as "did not stick", because
+    // aria-pressed is set by React on the next paint, not by the click.
+    const chosen = await waitFor(
+      () =>
+        pick.getAttribute("aria-pressed") === "true" ||
+        pick.getAttribute("aria-checked") === "true",
+      { timeout: 1200, step: 80 },
+    );
+    return chosen
+      ? { ok: true, value: visibleText(pick) }
+      : { ok: false, reason: "the choice did not stick" };
+  }
+
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /** Poll until `fn()` returns something truthy, or give up. */
@@ -466,6 +514,8 @@
     attachFile,
     realClick,
     pressKey,
+    toggleButtons,
+    pressChoice,
     searchQueries,
     bytesFromBase64,
     sleep,

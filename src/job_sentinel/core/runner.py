@@ -66,7 +66,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
     from playwright.async_api import BrowserContext, Page
 
@@ -158,6 +158,28 @@ def clamp_concurrency(asked: int | None) -> int:
     if not asked or asked < 1:
         return DEFAULT_CONCURRENCY
     return min(int(asked), MAX_CONCURRENCY)
+
+
+#: Longer than any real option on a radio or a checkbox.
+_MAX_CHOICE = 120
+
+
+def _fits_a_choice(candidates: Sequence[str | None]) -> bool:
+    """Could any of these be the text of a tick box or a radio choice?
+
+    An email address, a URL or a paragraph is not. The bank matches on
+    wording, so a marketing opt-in reading "Email me about similar jobs"
+    matched the stored email address, and without this the run would have
+    tried to put it in a checkbox.
+    """
+    for candidate in candidates:
+        text = str(candidate or "").strip()
+        if not text or len(text) > _MAX_CHOICE:
+            continue
+        if "@" in text or text.startswith(("http://", "https://")):
+            continue
+        return True
+    return False
 
 
 def _same_value(got: str, want: str) -> bool:
@@ -455,8 +477,47 @@ class ApplyRunner:
         await page.wait_for_timeout(1500)
         if not tab.title:
             tab.title = await page.title()
+        await self._dismiss_banner(page)
         await self._reach_form(page)
         await self._fill(tab)
+
+    @staticmethod
+    async def _dismiss_banner(page: Page) -> None:
+        """Clear a cookie banner out of the way, declining what it offers.
+
+        Not politeness. A banner covers the bottom third of the page, and
+        anything behind it cannot be clicked, which is how a trusted click
+        lands on the banner instead of the control it was aimed at.
+
+        It takes the most privacy-preserving choice on offer and does not
+        accept anything if the only button is Accept, because agreeing to
+        tracking is not part of filling in a job application.
+        """
+        try:
+            spot = await page.evaluate(_DECLINE_COOKIES_JS)
+        except Exception as exc:
+            logger.debug("Apply runner: could not read the banner | {}", exc)
+            return
+        if not spot:
+            return
+        await page.mouse.click(spot["x"], spot["y"])
+        await page.wait_for_timeout(600)
+        logger.debug("Apply runner: dismissed a banner with {}", spot["text"])
+
+    @staticmethod
+    async def _settle(page: Page) -> None:
+        """Close anything the filling pass left hanging open.
+
+        A date field opens a calendar, and it stays open over the form until
+        something dismisses it. The applicant is then reading their
+        application through a picker covering half of it.
+        """
+        try:
+            await page.keyboard.press("Escape")
+            await page.evaluate("() => document.activeElement && document.activeElement.blur()")
+            await page.wait_for_timeout(200)
+        except Exception as exc:
+            logger.debug("Apply runner: could not settle the page | {}", exc)
 
     async def _reach_form(self, page: Page) -> None:
         """Get from a job description to the application form.
@@ -556,6 +617,15 @@ class ApplyRunner:
                 )
                 continue
             candidates = [stored.value, *[o for o in stored.options if o != stored.value]]
+            control = str(item.get("kind") or "text")
+            if control in {"radio", "checkbox"} and not _fits_a_choice(candidates):
+                # A tick box takes a choice, not prose. "Email me about
+                # similar jobs" matched the stored email address and was
+                # about to aim it at a checkbox.
+                tab.needs_you.append(
+                    {"label": label, "why": "the stored answer is not one of these choices"}
+                )
+                continue
             plan.append({"i": item["i"], "label": label, "candidates": candidates})
 
         self._record_gaps(tab)
@@ -611,6 +681,7 @@ class ApplyRunner:
                 reason = "typing it for real did not take either"
             tab.not_filled.append({"label": label, "why": reason})
 
+        await self._settle(page)
         await self._attach_resume(tab)
         self._write_receipt(tab)
 
@@ -1143,6 +1214,34 @@ _CLEAR_JS = "(i) => window.__jsFill.clearAt(i)"
 #: Used after typing for real into a field that reverted a scripted value.
 #: Reading it back is the only way to tell the two apart.
 _TYPED_VALUE_JS = "(i) => window.__jsFill.valueAt(i)"
+
+#: Where the button is that clears a cookie banner, declining if it can.
+#:
+#: The tiers are in order of preference: refuse everything, then essential
+#: only, then a bare close. Accepting is deliberately absent. A banner that
+#: offers nothing but Accept is left alone and the applicant decides.
+_DECLINE_COOKIES_JS = """
+() => {
+  const ns = window.__jsFill;
+  const TIERS = [
+    /^(reject all|decline all|reject|decline|refuse all|deny all)$/i,
+    /^(only (necessary|essential)|necessary only|essential only|use necessary cookies only)$/i,
+    /^(manage|close|dismiss|got it|ok)$/i,
+  ];
+  const nodes = [...document.querySelectorAll("button, a, [role=button]")];
+  for (const WANT of TIERS) {
+    for (const el of nodes) {
+      if (!ns.isVisible(el) || el.disabled) continue;
+      const text = (ns.visibleText(el) || el.value || "").trim();
+      if (!WANT.test(text)) continue;
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+    }
+  }
+  return null;
+}
+"""
 
 #: Where the Apply button is, if the page is still showing the advert.
 #:

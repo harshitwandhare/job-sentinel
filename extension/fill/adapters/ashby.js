@@ -21,6 +21,7 @@
   const ns = window.__jsFill;
   const { cleanLabel, visibleText, isVisible, isScannable, hasValue } = ns;
   const { setControlValue, selectOption, chooseRadio, optionMatches, sleep } = ns;
+  const { toggleButtons, pressChoice } = ns;
 
   const NEEDS_REAL_CLICK = "needs a real click: this dropdown ignores synthetic input";
 
@@ -171,11 +172,30 @@
             members: [],
           });
         }
+
+        // A question whose choices are buttons. Nothing above sees it: the
+        // real input is a hidden checkbox and the two things a person
+        // clicks are <button> elements.
+        if (!claimed) {
+          const buttons = toggleButtons(entry);
+          if (buttons.length >= 2 && entryLabel) {
+            out.push({
+              label: entryLabel,
+              kind: "buttons",
+              el: entry,
+              options: buttons.map((b) => visibleText(b)),
+              members: buttons,
+            });
+          }
+        }
       }
       return out;
     },
 
     async fill(field, value) {
+      if (field.kind === "buttons") {
+        return pressChoice(field.members, value);
+      }
       if (field.kind === "radio" || field.kind === "checkbox") {
         return chooseRadio(field.members, value)
           ? { ok: true }

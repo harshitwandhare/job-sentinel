@@ -36,7 +36,28 @@
     box-shadow: 0 10px 30px rgba(0,0,0,.18);
   }
   header { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-    border-bottom: 1px solid #e5e7eb; }
+    border-bottom: 1px solid #e5e7eb; cursor: grab; user-select: none;
+    touch-action: none; }
+  header.dragging { cursor: grabbing; }
+  .panel.collapsed { max-height: none; }
+  .panel.collapsed .tally,
+  .panel.collapsed .body,
+  .panel.collapsed footer { display: none; }
+  .panel.collapsed header { border-bottom: 0; }
+  header button.icon { border: 0; background: none; cursor: pointer;
+    color: #6b7280; font-size: 15px; line-height: 1; padding: 2px 5px;
+    border-radius: 5px; }
+  header button.icon:hover { background: #f3f4f6; color: #111827; }
+  header button.fold { margin-left: auto; }
+  /* The way back after a close. Deliberately small, and in the same corner
+     the panel was in, so it is where the eye already is. */
+  .reopen {
+    position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
+    border: 1px solid #d1d5db; border-radius: 999px; background: #111827;
+    color: #fff; cursor: pointer; padding: 8px 14px; font-weight: 600;
+    font: 600 12px/1 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+    box-shadow: 0 6px 18px rgba(0,0,0,.22);
+  }
   header strong { font-size: 13px; font-weight: 650; }
   header .who { color: #6b7280; font-size: 11px; }
   header button.x { margin-left: auto; border: 0; background: none; cursor: pointer;
@@ -144,10 +165,11 @@
     root.innerHTML = `
       <style>${CSS}</style>
       <div class="panel">
-        <header>
+        <header title="Drag to move">
           <strong>Job Sentinel</strong>
           <span class="who">${adapterLabel}</span>
-          <button class="x" title="Close">&times;</button>
+          <button class="icon fold" title="Hide the details">&minus;</button>
+          <button class="icon x" title="Close. A small button brings it back.">&times;</button>
         </header>
         <div class="tally"></div>
         <div class="body"><div class="status"></div><div class="groups"></div></div>
@@ -164,10 +186,95 @@
     const goEl = root.querySelector("button.go");
     const countEl = root.querySelector(".count");
 
-    root.querySelector("button.x").addEventListener("click", () => {
-      host.remove();
-      onClose?.();
+    const panel = root.querySelector(".panel");
+    const header = root.querySelector("header");
+    const foldEl = root.querySelector("button.fold");
+
+    /**
+     * Collapse to just the title bar, and back.
+     *
+     * Hiding it is not the same as closing it: the panel keeps its place and
+     * its contents, so a form can be read underneath without losing what the
+     * run found.
+     */
+    let collapsed = false;
+    function setCollapsed(next) {
+      collapsed = next;
+      panel.classList.toggle("collapsed", collapsed);
+      foldEl.innerHTML = collapsed ? "&plus;" : "&minus;";
+      foldEl.title = collapsed ? "Show the details" : "Hide the details";
+    }
+    foldEl.addEventListener("click", () => setCollapsed(!collapsed));
+
+    /**
+     * Drag the panel anywhere by its title bar.
+     *
+     * Pointer events rather than mouse events, so a trackpad or a touch
+     * screen works too, and capture so a fast drag that leaves the header
+     * does not drop the panel mid-move. Switching to top and left on the
+     * first drag is what lets it leave its corner at all.
+     */
+    let drag = null;
+    header.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) return; // the buttons are not a handle
+      const box = panel.getBoundingClientRect();
+      drag = { dx: event.clientX - box.left, dy: event.clientY - box.top };
+      panel.style.right = "auto";
+      panel.style.bottom = "auto";
+      panel.style.left = `${box.left}px`;
+      panel.style.top = `${box.top}px`;
+      header.classList.add("dragging");
+      header.setPointerCapture(event.pointerId);
+      event.preventDefault();
     });
+    header.addEventListener("pointermove", (event) => {
+      if (!drag) return;
+      const box = panel.getBoundingClientRect();
+      // Kept on screen. A panel dragged off the edge cannot be dragged back.
+      const maxLeft = Math.max(0, window.innerWidth - box.width);
+      const maxTop = Math.max(0, window.innerHeight - box.height);
+      panel.style.left = `${Math.min(Math.max(0, event.clientX - drag.dx), maxLeft)}px`;
+      panel.style.top = `${Math.min(Math.max(0, event.clientY - drag.dy), maxTop)}px`;
+    });
+    const endDrag = (event) => {
+      if (!drag) return;
+      drag = null;
+      header.classList.remove("dragging");
+      try {
+        header.releasePointerCapture(event.pointerId);
+      } catch {
+        /* the pointer was already gone */
+      }
+    };
+    header.addEventListener("pointerup", endDrag);
+    header.addEventListener("pointercancel", endDrag);
+
+    /**
+     * Close to a small button rather than to nothing.
+     *
+     * Closing used to remove the host from the document, and the only way
+     * back was to run the whole pass again. Now the panel is detached and a
+     * pill takes its place, so reopening restores exactly what was there.
+     */
+    let reopenHost = null;
+    function close() {
+      if (!host.isConnected) return;
+      host.remove();
+      reopenHost = document.createElement("div");
+      reopenHost.id = "job-sentinel-reopen";
+      const reopenRoot = reopenHost.attachShadow({ mode: "open" });
+      reopenRoot.innerHTML =
+        `<style>${CSS}</style><button class="reopen">Job Sentinel</button>`;
+      reopenRoot.querySelector("button").addEventListener("click", reopen);
+      document.documentElement.appendChild(reopenHost);
+      onClose?.();
+    }
+    function reopen() {
+      reopenHost?.remove();
+      reopenHost = null;
+      if (!host.isConnected) document.documentElement.appendChild(host);
+    }
+    root.querySelector("button.x").addEventListener("click", close);
 
     function setStatus(text, tone = "") {
       statusEl.textContent = text;
@@ -313,6 +420,9 @@
 
     return {
       host,
+      close,
+      reopen,
+      setCollapsed,
       setStatus,
       setRows,
       setGroups,
