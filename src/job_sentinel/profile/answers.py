@@ -37,6 +37,7 @@ __all__ = [
     "AnswerBank",
     "AnswerField",
     "FieldKind",
+    "ResumeRoute",
     "contains_phrase",
     "example_answers",
     "load_answers",
@@ -54,6 +55,12 @@ DEFAULT_ANSWERS_PATH = _REPO_ROOT / "data" / "answers.yaml"
 _ELIDE = {ord(c): None for c in (".", "'", chr(0x2019), chr(0x00B4), "`")}
 _PUNCT = re.compile(r"[^a-z0-9 ]+")
 _SPACE = re.compile(r"\s+")
+
+#: A title keyword is strong evidence; a body keyword is weak. Every posting's
+#: body mentions the whole stack, so "machine learning is a plus" at the foot
+#: of a backend req must not outvote "Backend Engineer" in the title.
+_TITLE_WEIGHT = 3
+_BODY_WEIGHT = 1
 
 
 def normalise(label: str) -> str:
@@ -123,6 +130,28 @@ class AnswerField(BaseModel):
         return self.value is not None and self.value != ""
 
 
+class ResumeRoute(BaseModel):
+    """Which resume a posting gets, and why.
+
+    The reason is not decoration. A silently wrong resume is invisible once
+    the application is sent, so the overlay names the variant and what matched
+    before anything is attached.
+    """
+
+    file: str | None = None
+    matched: list[str] = Field(default_factory=list)
+    reason: str = ""
+    #: True when two rules scored equally and the default broke the tie.
+    ambiguous: bool = False
+    #: True when nothing matched at all and the declared default was used.
+    fallback: bool = False
+
+    @property
+    def confident(self) -> bool:
+        """True when one rule won outright on its own evidence."""
+        return bool(self.file) and not self.ambiguous and not self.fallback
+
+
 class AnswerBank(BaseModel):
     """Every stored answer, plus the rules that govern using them."""
 
@@ -135,6 +164,10 @@ class AnswerBank(BaseModel):
     fields: list[AnswerField] = Field(default_factory=list)
     private: list[str] = Field(default_factory=list)
     resume_routing: list[dict[str, Any]] = Field(default_factory=list)
+    #: Used when nothing routes, or when two rules tie. Declared rather than
+    #: inferred: falling back to whichever rule happens to be first is how a
+    #: machine-learning posting quietly gets the general resume.
+    resume_default: str = ""
     never_claim: list[str] = Field(default_factory=list)
 
     # ── Lookup ────────────────────────────────────────────────────────────────
@@ -170,6 +203,74 @@ class AnswerBank(BaseModel):
             if any(contains_phrase(text, normalise(str(t))) for t in triggers):
                 return str(rule.get("file", "")) or None
         return None
+
+    def route_resume(self, job_title: str, description: str = "") -> ResumeRoute:
+        """Pick a resume for a posting and say why.
+
+        Scored rather than first-match. A posting titled "Software Engineer
+        Intern, Machine Learning" matches both rules, and whichever rule the
+        file happens to list first should not decide it.
+
+        The title counts for more than the description because every posting's
+        body mentions the whole stack. "Experience with machine learning is a
+        plus" at the bottom of a backend req is not a machine-learning role,
+        and weighting the two equally routes it as one.
+        """
+        title_text = normalise(job_title)
+        body_text = normalise(description)
+
+        best: ResumeRoute | None = None
+        best_score = 0
+        tied = False
+
+        for rule in self.resume_routing:
+            file = str(rule.get("file", "")) or None
+            if not file:
+                continue
+            hits: list[str] = []
+            score = 0
+            for trigger in rule.get("match", []):
+                needle = normalise(str(trigger))
+                if not needle:
+                    continue
+                if contains_phrase(title_text, needle):
+                    score += _TITLE_WEIGHT
+                    hits.append(needle)
+                elif contains_phrase(body_text, needle):
+                    score += _BODY_WEIGHT
+                    hits.append(needle)
+            if score == 0:
+                continue
+            if score > best_score:
+                best_score, tied = score, False
+                best = ResumeRoute(file=file, matched=hits)
+            elif score == best_score:
+                tied = True
+
+        if best is None:
+            return ResumeRoute(
+                file=self.resume_default or None,
+                reason=(
+                    "nothing in the title or description matched a routing rule"
+                    if self.resume_default
+                    else "nothing matched and no default resume is set"
+                ),
+                fallback=True,
+            )
+
+        if tied:
+            # Two rules fit equally well. Say so rather than flipping a coin:
+            # the applicant can override in one click, but only if told.
+            return ResumeRoute(
+                file=self.resume_default or best.file,
+                matched=best.matched,
+                reason="two routing rules scored equally, so the default was used",
+                ambiguous=True,
+            )
+
+        where = "the title" if best_score >= _TITLE_WEIGHT else "the description"
+        best.reason = f"matched {', '.join(sorted(set(best.matched)))} in {where}"
+        return best
 
     def resume_path_for(self, job_title: str) -> Path | None:
         """The routed resume as a path on disk, when ``resume_root`` is set.

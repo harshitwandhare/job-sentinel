@@ -493,15 +493,44 @@ def answers_match(
 
 
 @answers_app.command("resume")
-def answers_resume(title: str = typer.Argument(..., help="Job title to route")) -> None:
-    """Show which stored resume the routing rules pick for a job title."""
+def answers_resume(
+    title: str = typer.Argument(..., help="Job title to route"),
+    description: str = typer.Option(
+        "", "--description", "-d", help="Posting text, weighted below the title"
+    ),
+) -> None:
+    """Show which stored resume the routing rules pick, and why.
+
+    The reason matters as much as the answer. A silently wrong resume is
+    invisible once the application is sent.
+    """
+    from pathlib import Path as _Path
+
     from job_sentinel.profile import load_answers
 
-    picked = load_answers().resume_for(title)
-    if picked:
-        console.print(f"[green]{picked}[/]  ← {title}")
-    else:
-        console.print(f"[yellow]No routing rule matches[/] {title!r}. Pick a resume yourself.")
+    bank = load_answers()
+    route = bank.route_resume(title, description)
+
+    if not route.file:
+        console.print(
+            f"[yellow]Nothing routes[/] {title!r} and no default resume is set. "
+            "Add one as resume_default in the answer bank."
+        )
+        raise typer.Exit(1)
+
+    colour = "green" if route.confident else "yellow"
+    console.print(f"[{colour}]{route.file}[/]  ← {title}")
+    console.print(f"[dim]{route.reason}[/]")
+
+    if route.ambiguous:
+        console.print("[yellow]Two rules fit equally well. Check this one before sending.[/]")
+    elif route.fallback:
+        console.print("[yellow]This is the default, not a match. Check it fits.[/]")
+
+    if bank.resume_root:
+        path = _Path(bank.resume_root).expanduser() / route.file
+        if not path.is_file():
+            console.print(f"[red]Missing on disk:[/] {path}")
 
 
 @answers_app.command("learn")
