@@ -102,6 +102,30 @@
     return Boolean(el.offsetParent) || el.getClientRects().length > 0;
   }
 
+  /**
+   * Should this control be scanned, even if it is not itself visible?
+   *
+   * A radio or checkbox is very often styled by making the real input
+   * transparent and drawing its label instead. Ashby does exactly that:
+   * `opacity: 0` on a 24 by 24 box, with the choice drawn in the label
+   * beside it. The ordinary visibility test calls that hidden, which
+   * silently dropped every radio and checkbox on the form, and with them
+   * the whole self-identification section: citizenship, gender, race,
+   * veteran status and disability status, on every Ashby posting.
+   *
+   * So for a checkable control, occupying space is enough. Something the
+   * page has genuinely removed is still skipped, because `display: none`
+   * and `visibility: hidden` leave no box at all.
+   */
+  function isScannable(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.type !== "radio" && el.type !== "checkbox") return isVisible(el);
+    if (el.closest("[hidden], [aria-hidden='true']")) return false;
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    return Boolean(el.offsetParent) || el.getClientRects().length > 0;
+  }
+
   /** True when the control already holds a value we should not stamp over. */
   function hasValue(el) {
     if (!el) return false;
@@ -429,6 +453,7 @@
     optionMatches,
     visibleText,
     isVisible,
+    isScannable,
     hasValue,
     setControlValue,
     sameValue,

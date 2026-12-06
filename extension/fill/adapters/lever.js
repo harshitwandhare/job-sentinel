@@ -15,7 +15,7 @@
 
 (() => {
   const ns = window.__jsFill;
-  const { visibleText, isVisible, hasValue } = ns;
+  const { visibleText, isVisible, isScannable, hasValue } = ns;
   const { setControlValue, selectOption, chooseRadio } = ns;
 
   const QUESTION = ".application-question";
@@ -31,7 +31,7 @@
   }
 
   function describe(wrapper, label) {
-    const controls = Array.from(wrapper.querySelectorAll(CONTROLS)).filter(isVisible);
+    const controls = Array.from(wrapper.querySelectorAll(CONTROLS)).filter(isScannable);
     if (!controls.length) return null;
 
     const first = controls[0];

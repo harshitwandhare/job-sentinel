@@ -14,7 +14,7 @@
 
 (() => {
   const ns = window.__jsFill;
-  const { cleanLabel, plausibleLabel, labelWithoutValue, visibleText, isVisible, hasValue } = ns;
+  const { cleanLabel, plausibleLabel, labelWithoutValue, visibleText, isVisible, isScannable, hasValue } = ns;
   const { setControlValue, selectOption, chooseRadio } = ns;
 
   const CONTROLS = [
@@ -127,7 +127,7 @@
       const out = [];
       const seen = new Set();
       for (const el of document.querySelectorAll(CONTROLS)) {
-        if (!isVisible(el) || el.disabled || el.readOnly) continue;
+        if (!isScannable(el) || el.disabled || el.readOnly) continue;
 
         if (el.type === "radio" || el.type === "checkbox") {
           const name = el.name || "";

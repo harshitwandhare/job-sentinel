@@ -137,8 +137,19 @@ class AnswerField(BaseModel):
     value:
         The answer. ``None`` means the user answers it in person.
     options:
-        For a select or radio, acceptable option texts in order of preference,
-        so the filler can pick the closest one a given form actually offers.
+        For a select or radio, acceptable option texts in order of
+        preference, so the filler can pick the closest one a given form
+        actually offers.
+
+        **Every one of them must be true.** The filler walks the list until
+        it finds one the form offers, so an entry that contradicts ``value``
+        is not an alternative wording, it is a wrong answer waiting for a
+        form that happens to list it first. A veteran-status field briefly
+        carried "I identify as one or more of the classifications of a
+        protected veteran" alongside "I am not a protected veteran"; on a
+        form offering only the former it would have put a false statement on
+        a federal self-identification form. Declining to answer is a valid
+        entry. Asserting the opposite of the answer is not.
     note:
         Why the answer is what it is. Shown in the overlay, never submitted.
     """
