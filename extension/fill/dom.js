@@ -67,7 +67,31 @@
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
     el.dispatchEvent(new Event("blur", { bubbles: true }));
-    return String(el.value) === String(value);
+    return sameValue(el.value, value);
+  }
+
+  /**
+   * Did the control end up holding what we asked for?
+   *
+   * Not string equality. A phone field reformats "+1 (945) 396-5740" to
+   * "+1 945-396-5740" and a date field rewrites separators, and comparing
+   * exactly reports those as rejected. The applicant then sees a correct
+   * number flagged as not filled and retypes it, which is the one outcome
+   * worse than leaving it blank.
+   *
+   * Letters and digits only, so formatting is ignored and a genuinely
+   * different value still fails.
+   */
+  function sameValue(got, want) {
+    const bare = (s) =>
+      String(s ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+    const a = bare(got);
+    const b = bare(want);
+    if (!b) return !a;
+    // A field with a maxlength keeps a prefix of what it was given.
+    return a === b || (a.length > 0 && b.startsWith(a));
   }
 
   /**
@@ -118,6 +142,58 @@
   }
 
   /**
+   * True for text that names the control rather than the question.
+   *
+   * Greenhouse wires `<label for="resume">` to its **Attach** button, so the
+   * obvious way to name an upload field returns "Attach" for the resume, the
+   * cover letter and the transcript alike. Reading that as the question is
+   * how a resume ends up in the transcript slot.
+   */
+  function isButtonWord(text) {
+    return /^(attach|upload|choose|browse|select|add|enter manually|choose file)\b/i.test(
+      String(text || "").trim(),
+    );
+  }
+
+  /** Turn a control's name or id into something readable. */
+  function humaniseName(raw) {
+    const name = String(raw || "").trim();
+    // Greenhouse's custom questions are `question_19515556008`, which names
+    // nothing. Better to say "attachment" than to show a number.
+    if (!name || /^question[_-]?\d+$/i.test(name)) return "";
+    return cleanLabel(name.replace(/[_-]+/g, " "));
+  }
+
+  /**
+   * The label block sitting above a control, the way a form reads on screen.
+   *
+   * Walks outward from the control and, at each level, looks only at the
+   * siblings that come *before* the branch holding the control, nearest
+   * first. On a Greenhouse upload that finds the `Resume/CV` block above the
+   * Attach buttons.
+   *
+   * Preceding-only is the part that matters. Taking any sibling that merely
+   * does not contain the control returns "Dropbox", because the alternative
+   * upload buttons sit beside the one the input is under. Reading order is
+   * what a person uses to tell which label belongs to which control, and it
+   * is the only signal here that holds across ATS markup.
+   */
+  function labelAboveControl(el) {
+    let branch = el;
+    for (let depth = 0; depth < 5 && branch?.parentElement; depth += 1) {
+      const parent = branch.parentElement;
+      const siblings = Array.from(parent.children);
+      const before = siblings.slice(0, siblings.indexOf(branch)).reverse();
+      for (const sibling of before) {
+        const text = visibleText(sibling);
+        if (text && text.length <= 120 && !isButtonWord(text)) return text;
+      }
+      branch = parent;
+    }
+    return "";
+  }
+
+  /**
    * Every file input on the page, with something clickable to aim at.
    *
    * A resume field is almost never a visible `input[type=file]`: forms hide
@@ -126,24 +202,21 @@
    * input is found regardless of its own visibility, and the target is
    * whatever the user would actually click.
    *
-   * Nothing here uploads anything. A file can only be attached by real user
-   * input, which is the point: the caller decides what to attach.
+   * Nothing here attaches anything. Finding the fields and deciding what
+   * goes in them are separate on purpose: see resumeUpload and attachFile.
    */
   function findUploads() {
     const out = [];
     for (const input of document.querySelectorAll("input[type='file']")) {
       if (input.disabled) continue;
 
-      let label = "";
-      if (input.id) {
-        label = visibleText(document.querySelector(`label[for="${CSS.escape(input.id)}"]`));
+      let label = cleanLabel(input.getAttribute("aria-label") || "");
+      if (!label && input.id) {
+        const own = visibleText(document.querySelector(`label[for="${CSS.escape(input.id)}"]`));
+        if (!isButtonWord(own)) label = own;
       }
-      if (!label) label = cleanLabel(input.getAttribute("aria-label") || "");
-      if (!label) {
-        const wrapper = input.closest("[data-automation-id], .application-question, fieldset, div");
-        label = visibleText(wrapper?.querySelector("label, legend, h2, h3"));
-      }
-      if (!label) label = cleanLabel(input.name || input.id || "attachment");
+      if (!label) label = labelAboveControl(input);
+      if (!label) label = humaniseName(input.name || input.id) || "attachment";
 
       const clickable = [
         input.id ? document.querySelector(`label[for="${CSS.escape(input.id)}"]`) : null,
@@ -160,6 +233,125 @@
       });
     }
     return out;
+  }
+
+  /** Decode base64 into bytes. The resume crosses as text and arrives as a file. */
+  function bytesFromBase64(b64) {
+    const raw = atob(String(b64));
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  /**
+   * Attach a file to an upload field found by findUploads().
+   *
+   * `input.files` is read-only, but it is backed by a FileList and a
+   * DataTransfer can produce one, so a File built in script does land. What
+   * does not work is `input.value = path`: the browser blocks it outright,
+   * which is the restriction people remember and then wrongly extend to this.
+   *
+   * The attach is verified by reading the name back off the control. A form
+   * that rejects the type leaves `files` empty, and reporting a fill that did
+   * not happen is worse than reporting the failure: the applicant would send
+   * an application with no resume on it and never know.
+   */
+  function attachFile(found, { name, bytes, type = "application/pdf" }) {
+    const input = found?.input;
+    if (!input) return { ok: false, reason: "no upload field" };
+    if (!name) return { ok: false, reason: "no filename given" };
+
+    const accept = String(found.accept || "").toLowerCase();
+    const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
+    if (accept && ext && !accept.includes(ext) && !accept.includes(type)) {
+      // Attaching anyway shows a validation error the applicant has to undo.
+      return { ok: false, reason: `field accepts ${found.accept}, not ${ext}` };
+    }
+
+    try {
+      const file = new File([bytesFromBase64(bytes)], name, { type });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const landed = input.files?.[0]?.name === name;
+      return landed
+        ? { ok: true, name, size: file.size }
+        : { ok: false, reason: "the form did not keep the file" };
+    } catch (err) {
+      return { ok: false, reason: err.message };
+    }
+  }
+
+  /**
+   * The upload field a resume belongs in, or null.
+   *
+   * Forms carry several uploads (resume, cover letter, transcript, portfolio)
+   * and putting the resume in the transcript slot is worse than leaving it
+   * empty. Only a field that names itself a resume or CV qualifies, except on
+   * a form with exactly one empty upload, where there is nothing to confuse.
+   */
+  function resumeUpload(uploads) {
+    const free = (uploads || []).filter((u) => !u.input.files?.length);
+    const named = free.find((u) => /\b(resume|resumé|cv|curriculum vitae)\b/i.test(u.label));
+    if (named) return named;
+    const other = /\b(cover letter|transcript|portfolio|writing sample|photo|other)\b/i;
+    if (free.length === 1 && !other.test(free[0].label)) return free[0];
+    return null;
+  }
+
+  /**
+   * Progressively shorter things to type into a filtering dropdown.
+   *
+   * The full answer first, because when it does match it matches exactly.
+   * Then the distinctive words, longest first, dropping the ones every entry
+   * in a list of institutions shares. "The University of Texas at Dallas"
+   * becomes "Dallas", which is what actually finds it.
+   */
+  function searchQueries(value) {
+    const text = String(value).trim();
+    if (!text) return [];
+    const common = /^(the|of|at|and|a|an|for|in|de|la|university|college|school|institute)$/i;
+    const words = text
+      .split(/[\s,\-–/]+/)
+      .filter((w) => w.length > 2 && !common.test(w))
+      .sort((a, b) => b.length - a.length);
+    // Dedupe while keeping order: full answer, then best single words.
+    return [...new Set([text, ...words.slice(0, 3)])];
+  }
+
+  /**
+   * Click something the way a mouse does, not the way `.click()` does.
+   *
+   * `el.click()` dispatches a lone `click` event. react-select, which is what
+   * Greenhouse builds every dropdown from, opens its menu on `mousedown` and
+   * commits a choice on `mousedown` too, so a bare `.click()` does nothing at
+   * all. The adapters read that as the widget refusing synthetic input and
+   * reported `needs a real click` on every dropdown on the form.
+   *
+   * Verified on a live Greenhouse form: this sequence opens the menu
+   * (`aria-expanded` false to true) and selects an option. The events are
+   * untrusted, and nothing in react-select checks.
+   */
+  function realClick(node) {
+    if (!node) return false;
+    const seq = ["pointerover", "pointerenter", "pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+    for (const type of seq) {
+      const Ctor = type.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      node.dispatchEvent(
+        new Ctor(type, { bubbles: true, cancelable: true, composed: true, button: 0 }),
+      );
+    }
+    return true;
+  }
+
+  /** Press a key on an element so a widget's keydown handler sees it. */
+  function pressKey(node, key) {
+    if (!node) return false;
+    node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    node.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true }));
+    return true;
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -182,9 +374,18 @@
     isVisible,
     hasValue,
     setControlValue,
+    sameValue,
     selectOption,
     chooseRadio,
     findUploads,
+    isButtonWord,
+    labelAboveControl,
+    resumeUpload,
+    attachFile,
+    realClick,
+    pressKey,
+    searchQueries,
+    bytesFromBase64,
     sleep,
     waitFor,
   });

@@ -6,6 +6,7 @@ from job_sentinel.profile.answers import (
     AnswerField,
     FieldKind,
     example_answers,
+    is_date_part,
     load_answers,
     save_answers,
 )
@@ -65,6 +66,7 @@ __all__ = [
     "SkillGroup",
     "example_answers",
     "example_profile",
+    "is_date_part",
     "load_answers",
     "load_fieldmap",
     "load_gaps",

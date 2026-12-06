@@ -61,19 +61,13 @@
         continue;
       }
       const candidates = item.candidates || [item.value];
-      let result = { ok: false, reason: "no value given" };
-      let used = null;
-      for (const candidate of candidates) {
-        try {
-          result = await adapter.fill(field, candidate);
-        } catch (err) {
-          result = { ok: false, reason: err.message };
-        }
-        if (result.ok) {
-          used = candidate;
-          break;
-        }
+      let result;
+      try {
+        result = await ns.fillAny(adapter, field, candidates);
+      } catch (err) {
+        result = { ok: false, reason: err.message };
       }
+      const used = result.ok ? (result.value ?? candidates[0]) : null;
       results.push({ i: item.i, label: field.label, ok: result.ok, value: used, reason: result.reason });
       await ns.sleep(60);
     }
@@ -123,9 +117,9 @@
   /**
    * The upload fields on this page, with somewhere to click.
    *
-   * A file can only be attached by real user input, so this reports rather
-   * than acts: the session clicks the coordinates and hands the file over
-   * through the browser's own upload path.
+   * This reports only. ``attachResume`` fills the resume slot; the
+   * coordinates are here for every other upload, which the applicant
+   * attaches through the browser's own picker.
    */
   function uploads() {
     return ns.findUploads().map((found) => {
@@ -141,5 +135,18 @@
     });
   }
 
-  Object.assign(ns, { labels, apply, locate, openOptions, uploads });
+  /**
+   * Attach a resume the session fetched from the local API.
+   *
+   * The bytes arrive as base64 because that is what survives a
+   * javascript_tool call. The page still never talks to the API itself.
+   */
+  function attachResume(name, base64) {
+    const found = ns.resumeUpload(ns.findUploads());
+    if (!found) return { ok: false, reason: "no empty resume upload field on this page" };
+    const result = ns.attachFile(found, { name, bytes: base64 });
+    return { ...result, label: found.label };
+  }
+
+  Object.assign(ns, { labels, apply, locate, openOptions, uploads, attachResume });
 })();

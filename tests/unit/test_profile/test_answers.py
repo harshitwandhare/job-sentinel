@@ -169,3 +169,70 @@ def test_example_bank_is_usable_and_leaves_judgement_calls_blank() -> None:
     assert sponsorship is not None
     assert not sponsorship.answerable, "the user answers the sponsorship question themselves"
     assert seed.is_private("gpa")
+
+
+# ── date parts (found on a live Greenhouse form) ────────────────────────────
+
+
+def _date_bank() -> AnswerBank:
+    return AnswerBank(
+        fields=[
+            AnswerField(
+                id="earliest_start",
+                match=["earliest start date", "start date"],
+                kind=FieldKind.DATE,
+                value="2027-05-17",
+            ),
+            AnswerField(
+                id="start_month_text",
+                match=["start date month"],
+                kind=FieldKind.SELECT,
+                value="May",
+            ),
+        ]
+    )
+
+
+def test_a_stored_date_does_not_answer_a_month_control() -> None:
+    # Greenhouse splits education dates into "Start date month" and "Start
+    # date year". Answering either with 2027-05-17 types an availability date
+    # into a school date, which is wrong rather than merely badly formatted.
+    bank = AnswerBank(
+        fields=[
+            AnswerField(
+                id="earliest_start",
+                match=["start date"],
+                kind=FieldKind.DATE,
+                value="2027-05-17",
+            )
+        ]
+    )
+    assert bank.find("Start date month") is None
+    assert bank.find("Start date year") is None
+    assert bank.find("End date day") is None
+
+
+def test_a_whole_date_question_still_matches() -> None:
+    bank = _date_bank()
+    assert bank.find("Earliest start date").id == "earliest_start"  # type: ignore[union-attr]
+    assert bank.find("What is your available start date?").id == "earliest_start"  # type: ignore[union-attr]
+
+
+def test_a_field_written_for_a_month_control_still_answers_it() -> None:
+    # The guard is about the kind of the stored answer, not the label. A
+    # select that holds "May" is exactly what a month dropdown wants.
+    assert _date_bank().find("Start date month").id == "start_month_text"  # type: ignore[union-attr]
+
+
+def test_a_word_merely_containing_year_is_not_a_date_part() -> None:
+    bank = AnswerBank(
+        fields=[
+            AnswerField(
+                id="grad",
+                match=["graduation date"],
+                kind=FieldKind.DATE,
+                value="2028-05-13",
+            )
+        ]
+    )
+    assert bank.find("Graduation date").id == "grad"  # type: ignore[union-attr]

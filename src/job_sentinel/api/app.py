@@ -49,9 +49,11 @@ from job_sentinel.profile import (
     DEFAULT_GAPS_PATH,
     DEFAULT_PROFILE_PATH,
     AnswerBank,
+    FieldKind,
     FieldMap,
     LearnedLabel,
     Profile,
+    is_date_part,
     load_answers,
     load_fieldmap,
     load_gaps,
@@ -605,6 +607,16 @@ def create_app(
                     learned = True
                     learned_map.record_use(label, req.ats)
                     touched = True
+            if (
+                field is not None
+                and learned
+                and is_date_part(label)
+                and field.kind is FieldKind.DATE
+            ):
+                # The bank already refuses this pairing. A wording taught on
+                # some earlier form must not be able to reintroduce it and put
+                # a whole date into a month dropdown.
+                field = None
             if field is None:
                 out.append(AnswerMatch(label=label))
                 continue
@@ -678,6 +690,47 @@ def create_app(
             "fallback": route.fallback,
             "confident": route.confident,
         }
+
+    @app.get("/api/answers/resume/file", response_class=FileResponse)
+    def answers_resume_file(title: str, description: str = "") -> FileResponse:
+        """The routed resume itself, so a filling run can attach it.
+
+        The filler needs the bytes, not a path: a page cannot read the disk,
+        and handing a path to the browser would only move the problem. The
+        variant and the reason ride along as headers so the overlay can name
+        what it attached without a second request.
+
+        The resolved file must sit under ``resume_root``. A routing rule is
+        config, but config edited by hand, and ``../../.ssh/id_rsa`` in a
+        ``file`` field should not become a download.
+        """
+        bank = load_answers(answers_path)
+        route = bank.route_resume(title, description)
+        if not route.file:
+            raise HTTPException(status_code=404, detail=route.reason or "nothing routed")
+        if not bank.resume_root:
+            raise HTTPException(status_code=409, detail="answers.yaml sets no resume_root")
+
+        root = Path(bank.resume_root).expanduser().resolve()
+        target = (root / route.file).resolve()
+        if not target.is_relative_to(root):
+            raise HTTPException(status_code=400, detail="routed file escapes resume_root")
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"routed resume is missing: {route.file}")
+
+        return FileResponse(
+            target,
+            media_type="application/pdf",
+            filename=target.name,
+            headers={
+                "X-Resume-Variant": route.file,
+                "X-Resume-Reason": route.reason,
+                "X-Resume-Confident": "1" if route.confident else "0",
+                "Access-Control-Expose-Headers": (
+                    "X-Resume-Variant, X-Resume-Reason, X-Resume-Confident"
+                ),
+            },
+        )
 
     @app.post("/api/apply/find")
     def apply_find(req: ApplyFindRequest) -> dict[str, Any]:
