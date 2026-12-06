@@ -16,7 +16,7 @@
 
 (() => {
   const ns = window.__jsFill;
-  const { cleanLabel, visibleText, isVisible, hasValue } = ns;
+  const { cleanLabel, visibleText, isVisible, isScannable, hasValue } = ns;
   const { setControlValue, chooseRadio, optionMatches, sleep, realClick, pressKey } = ns;
   const { searchQueries, waitFor } = ns;
 
@@ -219,7 +219,7 @@
       const out = [];
       const seen = new Set();
       for (const el of document.querySelectorAll(CONTROLS)) {
-        if (!isVisible(el) || el.disabled || el.readOnly) continue;
+        if (!isScannable(el) || el.disabled || el.readOnly) continue;
         const label = labelFor(el);
         if (!label) continue;
 

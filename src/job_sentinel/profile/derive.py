@@ -230,12 +230,20 @@ def _experience_fields(job: Experience, n: int) -> list[AnswerField]:
         ),
         _field(
             f"job_title_{n}",
-            _numbered(["job title", "title", "position", "role", "current title"], n),
+            # Not a bare "position", "title" or "role". "This position may
+            # require access to information subject to export control" is a
+            # citizenship question, and a bare trigger answered it with a
+            # job title on a live form.
+            _numbered(
+                ["job title", "position title", "current title", "job role", "your title"], n
+            ),
             job.role,
         ),
         _field(
             f"job_location_{n}",
-            _numbered(["company location", "employer location", "work location"], n),
+            # Not "work location": that is where someone wants to work, and
+            # a past employer's city is the wrong answer to it.
+            _numbered(["company location", "employer location", "job location"], n),
             job.location,
         ),
         _field(
@@ -451,7 +459,10 @@ def _basics_fields(profile: Profile) -> list[AnswerField]:
         _field("phone", ["phone number", "phone", "mobile", "telephone"], str(basics.phone or "")),
         _field(
             "location",
-            ["current location", "location", "where are you based"],
+            # Not a bare "location". "Preferred Work Location" is a choice
+            # between a company's offices, and where he lives is not an
+            # answer to it.
+            ["current location", "where are you based", "your location", "home location"],
             str(basics.location or ""),
             options=_location_wordings(str(basics.location or "")),
         ),

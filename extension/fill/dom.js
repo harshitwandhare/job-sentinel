@@ -102,6 +102,30 @@
     return Boolean(el.offsetParent) || el.getClientRects().length > 0;
   }
 
+  /**
+   * Should this control be scanned, even if it is not itself visible?
+   *
+   * A radio or checkbox is very often styled by making the real input
+   * transparent and drawing its label instead. Ashby does exactly that:
+   * `opacity: 0` on a 24 by 24 box, with the choice drawn in the label
+   * beside it. The ordinary visibility test calls that hidden, which
+   * silently dropped every radio and checkbox on the form, and with them
+   * the whole self-identification section: citizenship, gender, race,
+   * veteran status and disability status, on every Ashby posting.
+   *
+   * So for a checkable control, occupying space is enough. Something the
+   * page has genuinely removed is still skipped, because `display: none`
+   * and `visibility: hidden` leave no box at all.
+   */
+  function isScannable(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.type !== "radio" && el.type !== "checkbox") return isVisible(el);
+    if (el.closest("[hidden], [aria-hidden='true']")) return false;
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    return Boolean(el.offsetParent) || el.getClientRects().length > 0;
+  }
+
   /** True when the control already holds a value we should not stamp over. */
   function hasValue(el) {
     if (!el) return false;
@@ -409,6 +433,54 @@
     return true;
   }
 
+  /**
+   * Choices rendered as buttons rather than as radios.
+   *
+   * Ashby draws a yes/no question as two `<button>` elements with a hidden
+   * checkbox behind them, so every adapter walked straight past it and the
+   * work-authorisation and sponsorship questions were never scanned at all.
+   *
+   * `aria-pressed` is what makes this safe to detect. A toggle carries it
+   * from the start, which a Submit or Next button does not, so this cannot
+   * mistake the form's own controls for a question.
+   */
+  function toggleButtons(scope) {
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll("button[aria-pressed], [role='radio']")).filter(
+      (b) => !b.disabled && isVisible(b) && visibleText(b),
+    );
+  }
+
+  /**
+   * Press the choice reading `value`, and check it took.
+   *
+   * Verified rather than assumed: `aria-pressed` flips to "true" on the one
+   * that was chosen, so a click that the widget ignored is reported instead
+   * of counted as filled.
+   */
+  async function pressChoice(buttons, value) {
+    const want = String(value ?? "").trim();
+    if (!want) return { ok: false, reason: "no value given" };
+    const pick = (buttons || []).find((b) => optionMatches(visibleText(b), want));
+    if (!pick) {
+      const offered = (buttons || []).map((b) => visibleText(b)).join(", ");
+      return { ok: false, reason: `no choice reads "${want}" (offered: ${offered})` };
+    }
+    realClick(pick);
+    // Read back after the widget has re-rendered. Checking straight away
+    // reported three correctly pressed buttons as "did not stick", because
+    // aria-pressed is set by React on the next paint, not by the click.
+    const chosen = await waitFor(
+      () =>
+        pick.getAttribute("aria-pressed") === "true" ||
+        pick.getAttribute("aria-checked") === "true",
+      { timeout: 1200, step: 80 },
+    );
+    return chosen
+      ? { ok: true, value: visibleText(pick) }
+      : { ok: false, reason: "the choice did not stick" };
+  }
+
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /** Poll until `fn()` returns something truthy, or give up. */
@@ -429,6 +501,7 @@
     optionMatches,
     visibleText,
     isVisible,
+    isScannable,
     hasValue,
     setControlValue,
     sameValue,
@@ -441,6 +514,8 @@
     attachFile,
     realClick,
     pressKey,
+    toggleButtons,
+    pressChoice,
     searchQueries,
     bytesFromBase64,
     sleep,

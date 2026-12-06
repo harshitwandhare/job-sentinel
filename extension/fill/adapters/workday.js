@@ -14,7 +14,7 @@
 
 (() => {
   const ns = window.__jsFill;
-  const { cleanLabel, visibleText, isVisible, hasValue } = ns;
+  const { cleanLabel, visibleText, isVisible, isScannable, hasValue } = ns;
   const { setControlValue, selectOption, chooseRadio, optionMatches, waitFor, sleep } = ns;
 
   const FIELD = "[data-automation-id^='formField-']";
@@ -134,7 +134,7 @@
         const label = labelFor(container);
         if (!label) continue;
         const found = classify(container);
-        if (!found || !isVisible(found.el)) continue;
+        if (!found || !isScannable(found.el)) continue;
         out.push({
           label,
           kind: found.kind,

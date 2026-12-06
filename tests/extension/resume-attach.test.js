@@ -361,3 +361,46 @@ test("a one-word question is still a question", () => {
 test("a one-word question with punctuation survives the identifier rule", () => {
   assert.equal(ns.plausibleLabel("Citizenship?"), true);
 });
+
+// ── a styled checkbox is not a hidden one ──────────────────────────────────
+
+test("a transparent radio with a real box is still scanned", () => {
+  // Ashby draws its choices in the label and makes the input itself
+  // opacity 0. Treating that as hidden dropped every radio and checkbox on
+  // the form, and with them the whole self-identification section.
+  const el = {
+    isConnected: true,
+    type: "radio",
+    closest: () => null,
+    offsetParent: {},
+    getClientRects: () => [{}],
+  };
+  assert.equal(ns.isScannable(el), true);
+});
+
+test("a radio the page actually removed is still skipped", () => {
+  const gone = {
+    isConnected: true,
+    type: "radio",
+    closest: () => null,
+    offsetParent: null,
+    getClientRects: () => [],
+  };
+  assert.equal(ns.isScannable(gone), false);
+});
+
+test("a radio inside a hidden container is skipped", () => {
+  const el = {
+    isConnected: true,
+    type: "radio",
+    closest: () => ({}),
+    offsetParent: {},
+    getClientRects: () => [{}],
+  };
+  assert.equal(ns.isScannable(el), false);
+});
+
+test("a detached control is never scannable", () => {
+  assert.equal(ns.isScannable(null), false);
+  assert.equal(ns.isScannable({ isConnected: false, type: "radio" }), false);
+});

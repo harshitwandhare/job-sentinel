@@ -19,14 +19,16 @@
 
 (() => {
   const ns = window.__jsFill;
-  const { cleanLabel, visibleText, isVisible, hasValue } = ns;
+  const { cleanLabel, visibleText, isVisible, isScannable, hasValue } = ns;
   const { setControlValue, selectOption, chooseRadio, optionMatches, sleep } = ns;
+  const { toggleButtons, pressChoice } = ns;
 
   const NEEDS_REAL_CLICK = "needs a real click: this dropdown ignores synthetic input";
 
   const ENTRY = "[class*='_fieldEntry'], .ashby-application-form-field-entry";
   const CONTROLS =
     "input:not([type='hidden']):not([type='file']):not([type='submit']), textarea, select";
+  const CHECKABLE = "input[type='radio'], input[type='checkbox']";
 
   function ownLabel(el) {
     if (el.id) {
@@ -34,6 +36,29 @@
       if (tag) return visibleText(tag);
     }
     return cleanLabel(el.getAttribute("aria-label") || "");
+  }
+
+  /**
+   * The question a group of choices is asking.
+   *
+   * Ashby puts the question in a `<label>` as the first child of the
+   * fieldset, with no `for` attribute, and wires a separate `label[for]` to
+   * every option. Reading the first label found therefore gives "Yes" or
+   * "Male" instead of the question, which is how an entire demographic
+   * section came back unusable.
+   *
+   * Verified against a live Ashby form on 2026-12-06: Gender, Race, Veteran
+   * Status, work authorisation and three preference checklists all resolve.
+   */
+  function groupQuestion(group, members) {
+    const own = new Set(members.map((m) => m.id).filter(Boolean));
+    for (const label of group.querySelectorAll("label")) {
+      const points = label.getAttribute("for");
+      if (points && own.has(points)) continue; // this one names a choice
+      const text = visibleText(label);
+      if (text) return text;
+    }
+    return "";
   }
 
   function kindOf(el) {
@@ -102,16 +127,27 @@
         let claimed = false;
 
         for (const el of entry.querySelectorAll(CONTROLS)) {
-          if (!isVisible(el) || el.disabled || el.readOnly) continue;
+          if (!isScannable(el) || el.disabled || el.readOnly) continue;
 
           if (el.type === "radio" || el.type === "checkbox") {
-            const name = el.name || el.id;
-            if (!name || seenGroups.has(name)) continue;
-            seenGroups.add(name);
-            const members = Array.from(
-              entry.querySelectorAll(`input[name="${CSS.escape(name)}"]`),
+            const group = el.closest("fieldset") || entry;
+            // Grouped by the fieldset, not by the name attribute. A radio
+            // group shares one name, but Ashby gives every checkbox in a
+            // multi-select its own, so keying on the name reported one
+            // question per tick box: "Student Group/Club Membership" came
+            // back nine times.
+            if (seenGroups.has(group)) continue;
+            seenGroups.add(group);
+            const members = Array.from(group.querySelectorAll(CHECKABLE)).filter(
+              (m) => m.type === el.type && isScannable(m) && !m.disabled,
             );
-            const label = claimed ? cleanLabel(name) : entryLabel;
+            if (!members.length) continue;
+            // The question, not the first option. Ashby names a group with
+            // a UUID and wires label[for] to each choice, so "Gender" came
+            // back as "Male" and the whole demographic section was either
+            // mislabelled or skipped. The question is the label in the
+            // fieldset that does not point at one of the group's own inputs.
+            const label = groupQuestion(group, members) || (claimed ? "" : entryLabel);
             claimed = true;
             if (!label) continue;
             out.push({
@@ -136,11 +172,30 @@
             members: [],
           });
         }
+
+        // A question whose choices are buttons. Nothing above sees it: the
+        // real input is a hidden checkbox and the two things a person
+        // clicks are <button> elements.
+        if (!claimed) {
+          const buttons = toggleButtons(entry);
+          if (buttons.length >= 2 && entryLabel) {
+            out.push({
+              label: entryLabel,
+              kind: "buttons",
+              el: entry,
+              options: buttons.map((b) => visibleText(b)),
+              members: buttons,
+            });
+          }
+        }
       }
       return out;
     },
 
     async fill(field, value) {
+      if (field.kind === "buttons") {
+        return pressChoice(field.members, value);
+      }
       if (field.kind === "radio" || field.kind === "checkbox") {
         return chooseRadio(field.members, value)
           ? { ok: true }

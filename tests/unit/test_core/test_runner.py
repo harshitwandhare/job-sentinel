@@ -22,6 +22,7 @@ from job_sentinel.core.runner import (
     Question,
     Tab,
     TabState,
+    _fits_a_choice,
     _same_value,
     clamp_concurrency,
     get_runner,
@@ -303,3 +304,34 @@ def test_listing_sites_are_recognised_but_not_refused() -> None:
 def test_a_url_with_no_host_is_handled() -> None:
     assert is_refused("not a url") is False
     assert is_aggregator("") is False
+
+
+# ── a tick box takes a choice, not prose ───────────────────────────────────
+
+
+def test_a_yes_fits_a_tick_box() -> None:
+    assert _fits_a_choice(["Yes", "I agree"]) is True
+
+
+def test_an_email_address_does_not_fit_a_tick_box() -> None:
+    # "Email me about similar jobs" matched the stored email address, and
+    # the run was about to aim it at a marketing checkbox.
+    assert _fits_a_choice(["someone@example.edu"]) is False
+
+
+def test_a_url_does_not_fit_a_tick_box() -> None:
+    assert _fits_a_choice(["https://example.com/x"]) is False
+
+
+def test_a_paragraph_does_not_fit_a_tick_box() -> None:
+    assert _fits_a_choice(["word " * 60]) is False
+
+
+def test_one_usable_candidate_is_enough() -> None:
+    # The filler walks the list, so a single fitting wording carries it.
+    assert _fits_a_choice(["someone@example.edu", "Yes"]) is True
+
+
+def test_nothing_at_all_does_not_fit() -> None:
+    assert _fits_a_choice([]) is False
+    assert _fits_a_choice(["", "   "]) is False
