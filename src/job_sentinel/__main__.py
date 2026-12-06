@@ -894,6 +894,43 @@ def apply_filled(app_id: str = typer.Argument(..., help="Application id")) -> No
     console.print(f"  [dim]job-sentinel apps stage {updated.id} applied[/]")
 
 
+@answers_app.command("derive")
+def answers_derive(
+    write: bool = typer.Option(False, "--write", help="Save them, instead of just listing"),
+    blocks: int = typer.Option(4, "--blocks", help="How many jobs and degrees to cover"),
+) -> None:
+    """Build answers for the structured half of an application from the profile.
+
+    Employer, job title, start and end month and year, degree type, field of
+    study, graduation date, for each job and each degree. All of it is
+    already in profile.yaml, so none of it should be retyped into the bank.
+
+    Safe to run again after editing the profile: only fields this command
+    wrote are replaced, so anything hand-written or learned from a form
+    survives.
+    """
+    from job_sentinel.profile import load_answers, load_profile, save_answers
+    from job_sentinel.profile.derive import derive_fields, merge_derived
+
+    profile = load_profile()
+    fields = derive_fields(profile, max_blocks=blocks)
+    if not fields:
+        console.print("[yellow]Nothing to derive.[/] Fill in profile.yaml first.")
+        return
+
+    if not write:
+        for field in fields:
+            console.print(f"  [cyan]{field.id:28}[/] {str(field.value)[:54]}")
+        console.print("")
+        console.print(f"[dim]{len(fields)} answers. Add --write to save them.[/]")
+        return
+
+    bank, added, replaced = merge_derived(load_answers(), fields)
+    save_answers(bank)
+    console.print(f"[green]{added} new[/], {replaced} refreshed, {len(bank.fields)} in the bank")
+    console.print("[dim]Hand-written and learned answers were left alone.[/]")
+
+
 @apply_app.command("receipts")
 def apply_receipts(
     limit: int = typer.Option(10, "--limit", help="How many passes to show"),

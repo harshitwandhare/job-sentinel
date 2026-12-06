@@ -380,11 +380,22 @@ class ApplyRunner:
         async def _recheck_binding(_source: Any) -> dict[str, Any]:
             return await self.recheck(tab_id)
 
+        async def _rescan_binding(_source: Any) -> dict[str, Any]:
+            # After signing in, which is how every Workday tenant gates its
+            # form. The page is different now, so this is a full rescan
+            # rather than the read-only recheck.
+            return await self.rescan(tab_id)
+
+        async def _next_binding(_source: Any) -> dict[str, Any]:
+            return await self.next_step(tab_id)
+
         await page.expose_binding("__jsSubmit", _submit_binding)
         # Typing the two or three fields only a human can answer has to lead
         # somewhere. Without this the Submit button stays disabled for ever
         # and the filled form is stranded.
         await page.expose_binding("__jsRecheck", _recheck_binding)
+        await page.expose_binding("__jsRescan", _rescan_binding)
+        await page.expose_binding("__jsNext", _next_binding)
         await page.goto(tab.url, wait_until="domcontentloaded", timeout=_PAGE_TIMEOUT)
         await page.wait_for_timeout(1500)
         if not tab.title:
@@ -417,11 +428,17 @@ class ApplyRunner:
             except Exception as exc:
                 logger.debug("Apply runner: no /apply page | {}", exc)
 
-        spot = await page.evaluate(_APPLY_BUTTON_JS)
-        if not spot:
-            return
-        await page.mouse.click(spot["x"], spot["y"])
-        await page.wait_for_timeout(2000)
+        # More than one hop. Workday answers Apply with a chooser offering
+        # Autofill with Resume, Apply Manually and Apply With LinkedIn, so
+        # the form is two clicks away, not one.
+        for _ in range(3):
+            spot = await page.evaluate(_APPLY_BUTTON_JS)
+            if not spot:
+                return
+            await page.mouse.click(spot["x"], spot["y"])
+            await page.wait_for_timeout(2200)
+            if await page.evaluate("() => (window.__jsFill.labels().fields || []).length"):
+                return
 
     async def _fill(self, tab: Tab) -> None:
         """Scan the form, answer what we can, stop on what we cannot."""
@@ -440,15 +457,18 @@ class ApplyRunner:
             return
 
         fields = scan.get("fields", [])
-        if not fields:
-            # Reached when the form is behind a sign-in, which is how most
-            # Workday tenants work. Saying "no resume field" here would send
-            # the applicant looking for a field on a page that has no form on
-            # it at all.
+        gate = await page.evaluate(_SIGN_IN_JS)
+        if gate or not fields:
+            # Every Workday tenant puts its form behind an account. Creating
+            # one, and typing the password, stays with the applicant: this
+            # says so plainly and waits, rather than reporting an empty form
+            # and sending them hunting for fields that are not there.
             tab.state = TabState.NEEDS_YOU
             tab.note = (
-                "no form on this page. It is probably behind a sign-in: "
-                "sign in or create the account in this tab, then rescan."
+                f"this page wants you to {gate} first. Do it in this tab, "
+                "then press the button below and the form will fill."
+                if gate
+                else "no form on this page yet. Open the application step, then press the button."
             )
             tab.needs_you.append({"label": "The application form", "why": tab.note})
             await self._paint(tab)
@@ -456,10 +476,15 @@ class ApplyRunner:
 
         bank = load_answers(self._answers_path)
         plan: list[dict[str, Any]] = []
+        # Workday repeats "Job Title" verbatim for every job it wants, so the
+        # wording alone cannot say which one is being asked for. Counting the
+        # occurrences in this one scan is the only thing that can.
+        occurrences: dict[str, int] = {}
 
         for item in fields:
             label = item.get("label", "")
-            stored = bank.find(label)
+            seen = occurrences[label] = occurrences.get(label, 0) + 1
+            stored = bank.find_repeated(label, seen)
             if stored is None:
                 tab.questions.append(
                     Question(
@@ -502,7 +527,8 @@ class ApplyRunner:
             # an adapter that recognised a custom dropdown and said so, and a
             # plain-looking text box that silently reverted what was typed,
             # which on Lever is how its location autocomplete behaves.
-            if "real click" in reason or "gesture" in reason or "rejected the value" in reason:
+            retry = ("real click", "gesture", "rejected the value", "no option reads")
+            if any(token in reason for token in retry):
                 landed = await self._click_through(
                     page, row.get("i", -1), entry.get("candidates", [])
                 )
@@ -774,6 +800,29 @@ class ApplyRunner:
         logger.info("Apply runner: submitted by hand | {}", tab.url)
         return {"ok": True, "button": found, "url": tab.url}
 
+    async def next_step(self, tab_id: str) -> dict[str, Any]:
+        """Move a multi-page form on, then fill the page that follows.
+
+        Workday is five or six pages and the last one carries the submit.
+        Advancing is not submitting, so this is allowed to click Next; it
+        refuses to touch anything whose text reads like a submission, which
+        is checked here rather than trusted to the page.
+        """
+        async with self._lock:
+            tab = self.tabs.get(tab_id)
+            page = self._pages.get(tab_id)
+            if tab is None or page is None:
+                msg = f"no open tab {tab_id}"
+                raise LookupError(msg)
+
+            spot = await page.evaluate(_NEXT_BUTTON_JS)
+            if not spot:
+                return {"ok": False, "reason": "no next-page button on this step"}
+            await page.mouse.click(spot["x"], spot["y"])
+            await page.wait_for_timeout(2500)
+            await self._fill(tab)
+            return {"ok": True, "button": spot["text"], **tab.summary()}
+
     async def recheck(self, tab_id: str) -> dict[str, Any]:
         """See whether the fields left to a human have been answered yet.
 
@@ -911,12 +960,70 @@ class ApplyRunner:
             "state": tab.state.value,
             "note": tab.note,
             "ready": tab.state is TabState.FILLED,
+            # Shown instead of the submit button when the form is not on
+            # screen yet, which on Workday means an account is in the way.
+            "gated": any(r["label"] == "The application form" for r in tab.needs_you),
+            "hasNext": bool(await page.evaluate(_NEXT_BUTTON_JS)),
         }
         try:
             await page.evaluate(_PAINT_JS, payload)
         except Exception as exc:
             logger.debug("Apply runner: could not paint the overlay | {}", exc)
 
+
+#: What this page is asking for before it will show a form, or "".
+#:
+#: A password box is the giveaway, and the wording tells the applicant which
+#: of the two things they have to do. Returning the action rather than a bare
+#: boolean is what lets the overlay say "sign in" or "create an account"
+#: instead of "no form found".
+_SIGN_IN_JS = """
+() => {
+  const ns = window.__jsFill;
+  const visible = (el) => el && ns.isVisible(el);
+  const pw = [...document.querySelectorAll("input[type=password]")].filter(visible);
+  const body = (document.body.innerText || "").toLowerCase();
+
+  // Workday asks you to pick a sign-in method before it shows a password
+  // box at all, so looking for one finds nothing on the step that is most
+  // certainly a sign-in. The buttons are the giveaway there.
+  const buttons = [...document.querySelectorAll("button, a, [role=button]")]
+    .filter(visible)
+    .map((el) => (ns.visibleText(el) || "").trim().toLowerCase());
+  const methodOffered = buttons.some((t) =>
+    /^(sign in with|continue with|create account|sign in$|log in$)/.test(t),
+  );
+
+  if (!pw.length && !methodOffered) return "";
+
+  const wantsNew = /create account|sign up|register|new account/.test(body);
+  if (wantsNew && (pw.length > 1 || !pw.length)) return "sign in or create an account";
+  return "sign in";
+}
+"""
+
+#: Where the button is that moves a multi-page form on, if there is one.
+#:
+#: Anything that reads like a submission is excluded here rather than left to
+#: the caller. Advancing a page and sending an application are one click
+#: apart on a Workday form, and only one of them is reversible.
+_NEXT_BUTTON_JS = """
+() => {
+  const ns = window.__jsFill;
+  const WANT = /^(next|continue|save and continue|save & continue|next step|proceed)$/i;
+  const SKIP = /submit|apply now|send application|finish|complete application/i;
+  for (const el of document.querySelectorAll("button, a, [role=button], input[type=button]")) {
+    if (!ns.isVisible(el) || el.disabled) continue;
+    const text = (ns.visibleText(el) || el.value || "").trim();
+    if (!WANT.test(text) || SKIP.test(text)) continue;
+    el.scrollIntoView({ block: "center" });
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+  }
+  return null;
+}
+"""
 
 #: What a control holds now, by index into the last scan.
 #:
@@ -942,17 +1049,26 @@ _TYPED_VALUE_JS = """
 _APPLY_BUTTON_JS = """
 () => {
   const ns = window.__jsFill;
-  const WANT = /^(apply|apply now|apply for this job|start( your)? application|i'?m interested)$/i;
-  const SKIP = /linkedin|indeed|google|facebook|seek|xing/i;
-  const nodes = document.querySelectorAll("a, button, [role=button], input[type=submit]");
-  for (const el of nodes) {
-    if (!ns.isVisible(el)) continue;
-    const text = (ns.visibleText(el) || el.value || "").trim();
-    if (!WANT.test(text) || SKIP.test(text)) continue;
-    el.scrollIntoView({ block: "center" });
-    const b = el.getBoundingClientRect();
-    if (!b.width || !b.height) continue;
-    return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+  // Apply Manually first. Workday's other offer, Autofill with Resume,
+  // parses the PDF and guesses at fields the answer bank already knows
+  // exactly, and then those guesses have to be found and corrected.
+  const TIERS = [
+    /^(apply manually|enter manually|fill out application|complete application manually)$/i,
+    /^(apply|apply now|apply for this job|start( your)? application|i'?m interested)$/i,
+  ];
+  // Signing in as somebody through a third party is the applicant's to do.
+  const SKIP = /linkedin|indeed|google|facebook|seek|xing|autofill|last application/i;
+  const nodes = [...document.querySelectorAll("a, button, [role=button], input[type=submit]")];
+  for (const WANT of TIERS) {
+    for (const el of nodes) {
+      if (!ns.isVisible(el) || el.disabled) continue;
+      const text = (ns.visibleText(el) || el.value || "").trim();
+      if (!WANT.test(text) || SKIP.test(text)) continue;
+      el.scrollIntoView({ block: "center" });
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+    }
   }
   return null;
 }
@@ -1008,20 +1124,58 @@ _PAINT_JS = """
     o.setAction("Submitted", null, { disabled: true });
     return;
   }
+  // Nothing to fill because the form is not on screen. On Workday that
+  // means an account, which is the applicant's to create.
+  if (data.gated) {
+    o.setStatus(data.note || "No form on this page yet.", true);
+    const again = async () => {
+      o.setStatus("Looking for the form…");
+      o.setAction("Looking…", null, { disabled: true });
+      const out = await window.__jsRescan();
+      if (out && out.counts && out.counts.filled) return;
+      o.setStatus("Still no form here. Finish signing in, then press this again.", true);
+      o.setAction("I have signed in, fill the form", again, { ready: true });
+    };
+    o.setAction("I have signed in, fill the form", again, { ready: true });
+    return;
+  }
+
   if (!data.ready) {
     o.setStatus(
       (data.note ? data.note + ". " : "") +
         "Click a row to jump to the field. Type it, then press the button.",
       true,
     );
-    o.setAction("I have filled these, check again", async () => {
+    const recheck = async () => {
       o.setStatus("Checking…");
       const out = await window.__jsRecheck();
       if (!out || !out.ready) {
         o.setStatus("Still something empty. Click a row above to find it.", true);
-        o.setAction("I have filled these, check again", arguments.callee, {});
+        o.setAction("I have filled these, check again", recheck, {});
       }
-    });
+    };
+    o.setAction("I have filled these, check again", recheck, {});
+    return;
+  }
+
+  // A page of a multi-page form. Moving on is not submitting, and the
+  // button says which it is so neither can be mistaken for the other.
+  if (data.hasNext) {
+    o.setStatus(
+      `Everything on this page is filled${data.resume ? ", resume attached" : ""}. ` +
+        "Read it, then go to the next step.",
+      "good",
+    );
+    const advance = async () => {
+      o.setStatus("Going to the next step…");
+      o.setAction("Working…", null, { disabled: true });
+      const out = await window.__jsNext();
+      if (!out || !out.ok) {
+        o.setStatus(`Could not move on: ${(out && out.reason) || "unknown"}`, true);
+        o.setAction("Next step", advance, { ready: true });
+      }
+    };
+    o.setAction("Next step", advance, { ready: true });
     return;
   }
 
