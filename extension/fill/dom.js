@@ -14,6 +14,61 @@
 (() => {
   const ns = (window.__jsFill = window.__jsFill || {});
 
+  /**
+   * Could this text be a question a person reads, or is it machinery?
+   *
+   * The last resort for naming a field is its placeholder or its name
+   * attribute, and on smaller boards neither is a question. Real runs turned
+   * up "MM/DD/YYYY", "Type an award and press enter" and
+   * "info.howDidYouHearAboutUs". Each became a question with no stored
+   * answer and stopped its tab over a field that was asking nothing.
+   *
+   * Rejecting them is better than naming a field badly: an unnamed field
+   * reports as unmatched, which is true, rather than as an unanswerable
+   * question.
+   */
+  function plausibleLabel(text) {
+    const clean = String(text || "").trim();
+    if (clean.length < 2 || clean.length > 160) return false;
+    // A date or number format hint.
+    if (/^[\s(]*(mm|dd|yy|yyyy|hh)\b/i.test(clean)) return false;
+    // An instruction about working the control, not a question about you.
+    if (/^(type|start typing|select|choose|enter|search|click|press|add)\b/i.test(clean)) {
+      return false;
+    }
+    // A field name that leaked through. Three shapes seen on live forms:
+    // camelCase, dotted ("info.howDidYouHearAboutUs") and snake_case
+    // ("base_query", which was a search box, not part of the application).
+    // Prose with a capital mid-word, like "an iPhone", always has spaces,
+    // so requiring none of them is what keeps real questions safe.
+    if (
+      !/\s/.test(clean) &&
+      (/[a-z][A-Z]/.test(clean) || /[._]/.test(clean)) &&
+      !/[?:]/.test(clean)
+    ) {
+      return false;
+    }
+    return /[a-z]/i.test(clean);
+  }
+
+  /**
+   * Drop a control's own value off the end of its label.
+   *
+   * A wrapping `<label>` contains the control, so reading its text picks up
+   * whatever is selected inside it. A live form gave "CountryUnited States"
+   * for a country picker already set: the question and the answer run
+   * together, nothing matches it, and the tab stops on a field that is
+   * already correct.
+   */
+  function labelWithoutValue(label, value) {
+    const text = String(label || "").trim();
+    const held = String(value || "").trim();
+    // A one-character value is as likely to be the last letter of the
+    // question as an answer.
+    if (held.length < 2 || !text.toLowerCase().endsWith(held.toLowerCase())) return text;
+    return cleanLabel(text.slice(0, text.length - held.length));
+  }
+
   /** Collapse whitespace and drop the decoration form labels carry. */
   function cleanLabel(raw) {
     return String(raw || "")
@@ -369,6 +424,8 @@
 
   Object.assign(ns, {
     cleanLabel,
+    plausibleLabel,
+    labelWithoutValue,
     optionMatches,
     visibleText,
     isVisible,

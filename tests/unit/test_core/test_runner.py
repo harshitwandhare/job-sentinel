@@ -25,6 +25,8 @@ from job_sentinel.core.runner import (
     _same_value,
     clamp_concurrency,
     get_runner,
+    is_aggregator,
+    is_refused,
 )
 
 
@@ -258,3 +260,46 @@ def test_short_numbers_are_not_matched_by_their_ending() -> None:
 def test_a_shorter_word_is_not_matched_by_its_ending() -> None:
     # The digit rule must not leak into text: "No" is not "Yes, no".
     assert _same_value("no", "yes, no") is False
+
+
+# ── which postings this runner will open ────────────────────────────────────
+
+
+def test_linkedin_is_never_opened() -> None:
+    # Its terms forbid automated access, and the account is a real
+    # professional identity worth far more than one application.
+    for url in (
+        "https://www.linkedin.com/jobs/view/4497383656",
+        "https://linkedin.com/jobs/view/1",
+        "https://in.linkedin.com/jobs/view/1",
+    ):
+        assert is_refused(url) is True, url
+
+
+def test_an_employer_board_is_always_opened() -> None:
+    for url in (
+        "https://job-boards.greenhouse.io/acme/jobs/1",
+        "https://jobs.lever.co/acme/x",
+        "https://acme.wd1.myworkdayjobs.com/External/job/x",
+    ):
+        assert is_refused(url) is False, url
+
+
+def test_a_lookalike_host_is_not_refused() -> None:
+    # Blocking on a bare substring would also block a company that happens
+    # to have those letters in its domain.
+    assert is_refused("https://notlinkedin.com/jobs/1") is False
+    assert is_refused("https://linkedin.com.evil.test/jobs/1") is False
+
+
+def test_listing_sites_are_recognised_but_not_refused() -> None:
+    # An aggregator is a sign-in wall in front of a form that lives on the
+    # employer's own site, so it goes last rather than being dropped.
+    assert is_aggregator("https://www.indeed.com/viewjob?jk=1") is True
+    assert is_refused("https://www.indeed.com/viewjob?jk=1") is False
+    assert is_aggregator("https://job-boards.greenhouse.io/acme/jobs/1") is False
+
+
+def test_a_url_with_no_host_is_handled() -> None:
+    assert is_refused("not a url") is False
+    assert is_aggregator("") is False

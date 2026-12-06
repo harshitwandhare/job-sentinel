@@ -107,6 +107,45 @@ _FILL_SCRIPTS = (
 
 _PAGE_TIMEOUT = 60_000
 
+#: Hosts this runner will not drive, whatever is queued against them.
+#:
+#: LinkedIn is here because its terms forbid automated access and because
+#: the account is a real professional identity that a restriction would cost
+#: far more than an application is worth. The posting is always reachable on
+#: the employer's own board, which is where the application belongs anyway.
+REFUSED_HOSTS = ("linkedin.com",)
+
+#: Hosts that list jobs rather than take applications. Opening one is not
+#: wrong, it is just a sign-in wall in front of a form that lives somewhere
+#: else, so a run works through the direct boards first.
+AGGREGATOR_HOSTS = (
+    "indeed.com",
+    "glassdoor.com",
+    "ziprecruiter.com",
+    "simplyhired.com",
+    "monster.com",
+    "dice.com",
+)
+
+
+def host_of(url: str) -> str:
+    """The hostname of *url*, lower-cased, or empty."""
+    from urllib.parse import urlparse
+
+    return (urlparse(url).hostname or "").lower()
+
+
+def is_refused(url: str) -> bool:
+    """True when this runner must not open *url* at all."""
+    host = host_of(url)
+    return any(host == h or host.endswith("." + h) for h in REFUSED_HOSTS)
+
+
+def is_aggregator(url: str) -> bool:
+    """True when *url* is a listing site rather than an application form."""
+    host = host_of(url)
+    return any(host == h or host.endswith("." + h) for h in AGGREGATOR_HOSTS)
+
 
 def clamp_concurrency(asked: int | None) -> int:
     """How many tabs may be open at once.
@@ -367,6 +406,13 @@ class ApplyRunner:
                 company=posting.get("company", ""),
             )
             self.tabs[tab.id] = tab
+            if is_refused(tab.url):
+                tab.state = TabState.FAILED
+                tab.note = (
+                    f"{host_of(tab.url)} is not driven by this tool. Find the same posting "
+                    "on the employer's own careers page and queue that instead."
+                )
+                continue
             try:
                 await self._open(tab)
             except Exception as exc:
