@@ -23,7 +23,7 @@ CLI commands: `run` (scheduler+bot), `scrape` (one cycle, default --dry-run), `l
 `resume init|import <pdf>|show|build|cover|doctor`,
 `apps list|add|stage|note|rm`, `docs list|rm`,
 `sources list|search|company`, `users add|list|remove`,
-`answers init|list|match|resume|learn|learned|forget|gaps`, `apply find|import|queue|next|filled`.
+`answers init|list|match|resume|learn|learned|forget|gaps|derive`, `apply find|import|queue|next|filled`.
 
 ## Layout
 
@@ -54,6 +54,9 @@ src/job_sentinel/
   notifiers/       telegram.py (httpx), email.py (optional SMTP)
   profile/         models.py + store.py (data/profile.yaml universal profile),
                    answers.py (data/answers.yaml answer bank),
+                   derive.py (profile.yaml -> answers for the structured half
+                   of a form: employer/title/dates per job, degree/field/
+                   graduation per school, in every shape a control wants),
                    fieldmap.py (data/fieldmap.yaml learned form wordings),
                    gaps.py (data/answer-gaps.json questions no field answers)
   sources/         base.py (JobSource ABC, JobQuery, SourceError), registry.py + search.py
@@ -186,6 +189,14 @@ Rules it keeps, each load-bearing:
 - **Nothing submits but a person.** `ApplyRunner.submit` is reachable only from
   the `__jsSubmit` binding, which is reachable only from the button in a tab's
   own overlay. There is deliberately no API route to it.
+- **The structured half comes from the profile, not from retyping.**
+  `answers derive --write` turns experience and education into numbered
+  fields (`employer_2`, `graduation_date_1`). Rerunning after a profile edit
+  replaces only derived fields, so hand-written and learned ones survive.
+  `AnswerBank.find_repeated(label, occurrence)` resolves a question a form
+  asks several times: Workday repeats "Job Title" verbatim, so position is
+  the only thing that distinguishes the blocks, and a block the profile does
+  not have returns nothing rather than repeating the one before it.
 - **A question with no stored answer blocks its tab.** It surfaces in
   `run/status`, gets answered through `run/answer`, is written to the bank, and
   every tab waiting on it refills. Answering with an empty value records a

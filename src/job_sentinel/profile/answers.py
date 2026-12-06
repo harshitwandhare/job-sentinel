@@ -63,6 +63,12 @@ _SPACE = re.compile(r"\s+")
 _TITLE_WEIGHT = 3
 _BODY_WEIGHT = 1
 
+#: A derived field that belongs to one history block.
+_INDEXED_ID = re.compile(r"_\d{1,2}$")
+
+#: A trailing block number in a label, as forms write it.
+_INDEX_SUFFIX = re.compile(r"[\s#(\[-]*\d{1,2}[)\]]*\s*$")
+
 
 def normalise(label: str) -> str:
     """Lower-case a form label and strip punctuation so phrases match reliably.
@@ -217,6 +223,50 @@ class AnswerBank(BaseModel):
                 if contains_phrase(text, needle) and (best is None or len(needle) > best[0]):
                     best = (len(needle), field)
         return best[1] if best else None
+
+    def find_repeated(self, label: str, occurrence: int = 1) -> AnswerField | None:
+        """Like :meth:`find`, but for a question a form asks more than once.
+
+        Workday repeats "Job Title" verbatim for every job it wants, so the
+        wording alone cannot say which one is being asked for. The caller
+        counts the occurrences in one scan and passes the position.
+
+        A numbered wording in the label itself wins over the position, since
+        a form that writes "Employer 2" means the second employer wherever it
+        happens to sit on the page. Falling back to the plain field would
+        answer every block with the current job, which is worse than leaving
+        the later ones empty: three identical employers on one application
+        looks like a person who does not check their own form.
+        """
+        from job_sentinel.profile.derive import index_of
+
+        written = index_of(label)
+        wanted = written if written > 1 else max(1, occurrence)
+        if wanted <= 1:
+            return self.find(label)
+
+        # Find the field for this block by its own wording, then check it
+        # belongs to the block asked for. Searching for "employer 9" instead
+        # would match the field matching "employer", because matching is on
+        # a phrase appearing in the label, and answer every block with the
+        # current job.
+        base = _INDEX_SUFFIX.sub("", normalise(label)).strip()
+        found = self.find(base)
+        if found is None:
+            return None
+        if found.id.endswith(f"_{wanted}"):
+            return found
+
+        # The blocks of one question share their wording and differ only in
+        # the number on the end of the id.
+        stem = _INDEXED_ID.sub("", found.id)
+        for candidate in self.fields:
+            if candidate.id == f"{stem}_{wanted}":
+                return candidate
+
+        # Nothing for this block. Falling back to the one before it would put
+        # the current job in all three employer boxes.
+        return None if _INDEXED_ID.search(found.id) else found
 
     def is_private(self, field_id: str) -> bool:
         """True when this field must be left for the user to answer."""
