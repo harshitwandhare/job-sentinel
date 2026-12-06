@@ -1,0 +1,1063 @@
+"""
+core/runner.py
+──────────────
+One headed browser, several application tabs, driven from outside.
+
+The Chrome extension put the controls in a panel inside Chrome, which means
+the person running the queue has to be the person at the keyboard. That is the
+wrong shape for the way this is actually used: the run is decided somewhere
+else, and the only thing that needs a human at the machine is the submit
+click.
+
+So the browser lives here instead. A single headed Chromium, started by the
+API, holding a few application tabs. Everything about it is controllable over
+HTTP, and a tab that gets stuck on a question nobody has answered yet stops
+and says so rather than guessing.
+
+Why Playwright rather than the extension
+────────────────────────────────────────
+
+Playwright's clicks and keystrokes go through the browser's own input
+pipeline, so they arrive as trusted events. That matters more than it sounds.
+Greenhouse and Ashby dropdowns, Workday's menus and every file picker respond
+to a trusted click and ignore, or half-honour, a dispatched one. The extension
+had to detect those and hand them back to the applicant; here they work.
+
+It also sidesteps the content security policy problem. An employer's page
+forbids talking to localhost, so an extension content script cannot reach the
+answer bank and the worker has to proxy every lookup. Nothing injected here
+needs the network at all: resolving happens in this process, and only finished
+values cross into the page.
+
+Why async
+─────────
+
+Playwright's synchronous API refuses to run anywhere near an asyncio loop,
+including on a worker thread of a process that has one, which FastAPI does.
+That is not a detail to design around: it means the browser belongs **on** the
+event loop rather than beside it. A single lock serialises commands, so two
+callers can never fill the same tab at once, which would be a race with
+somebody's job application in it.
+
+Three rules it keeps
+────────────────────
+
+* **It never submits by itself.** :meth:`ApplyRunner.submit` is reachable only
+  from a person clicking the button in a tab's own overlay. No API route
+  exposes it, and nothing calls it on a timer or in a loop.
+* **A question with no answer stops its tab.** The tab goes to ``blocked``
+  with the question attached, and waits. Filling the rest of a form and
+  leaving one box empty is how an application goes out half finished.
+* **The browser profile persists.** Signing in to a Workday tenant once should
+  not have to happen again next week, so the context is a persistent one under
+  ``data/browser-profile``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from loguru import logger
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from playwright.async_api import BrowserContext, Page
+
+__all__ = [
+    "DEFAULT_CONCURRENCY",
+    "MAX_CONCURRENCY",
+    "PROFILE_DIR",
+    "ApplyRunner",
+    "TabState",
+    "clamp_concurrency",
+    "get_runner",
+]
+
+#: Five live ATS pages is what fits on a screen and in memory at once. Each
+#: one is a real page running its own scripts, not a fetched document.
+DEFAULT_CONCURRENCY = 5
+MAX_CONCURRENCY = 10
+
+#: Where the signed-in browser profile lives, so a tenant logged into today is
+#: still logged into next week.
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+PROFILE_DIR = _REPO_ROOT / "data" / "browser-profile"
+
+#: The filler, in load order. The generic adapter registers last so a real one
+#: always wins.
+_FILL_DIR = _REPO_ROOT / "extension" / "fill"
+_FILL_SCRIPTS = (
+    "dom.js",
+    "registry.js",
+    "adapters/workday.js",
+    "adapters/greenhouse.js",
+    "adapters/lever.js",
+    "adapters/ashby.js",
+    "adapters/generic.js",
+    "overlay.js",
+    "claude.js",
+)
+
+_PAGE_TIMEOUT = 60_000
+
+
+def clamp_concurrency(asked: int | None) -> int:
+    """How many tabs may be open at once.
+
+    Zero or nothing means "use the default" rather than "open none", because
+    a caller omitting the field wants the sensible number, not a stalled run.
+    The ceiling is not a throughput dial: each tab is a live page running an
+    employer's own scripts.
+    """
+    if not asked or asked < 1:
+        return DEFAULT_CONCURRENCY
+    return min(int(asked), MAX_CONCURRENCY)
+
+
+def _same_value(got: str, want: str) -> bool:
+    """Did the control keep what we asked for, allowing for reformatting?
+
+    Letters and digits only. A form that rewrites punctuation has still taken
+    the answer; one holding a prefix of it has not, which is the case that
+    matters, because a truncated city looks filled and is wrong.
+    """
+    bare = "".join(c for c in got.lower() if c.isalnum())
+    wanted = "".join(c for c in want.lower() if c.isalnum())
+    return bool(bare) and bare == wanted
+
+
+class TabState(StrEnum):
+    """Where one application has got to."""
+
+    OPENING = "opening"
+    SCANNING = "scanning"
+    FILLED = "filled"
+    #: Something on this form has no stored answer. The tab is waiting.
+    BLOCKED = "blocked"
+    #: Filled, but something still needs a human before it can go.
+    NEEDS_YOU = "needs_you"
+    SUBMITTED = "submitted"
+    FAILED = "failed"
+
+
+@dataclass
+class Question:
+    """A question the bank could not answer, as the form worded it."""
+
+    label: str
+    kind: str = "text"
+    options: list[str] = field(default_factory=list)
+    index: int = -1
+
+
+@dataclass
+class Tab:
+    """One posting, its page, and what the run has done to it."""
+
+    id: str
+    url: str
+    title: str = ""
+    company: str = ""
+    state: TabState = TabState.OPENING
+    adapter: str = ""
+    filled: list[dict[str, str]] = field(default_factory=list)
+    needs_you: list[dict[str, str]] = field(default_factory=list)
+    not_filled: list[dict[str, str]] = field(default_factory=list)
+    #: Questions with no stored answer. While this is non-empty the tab is
+    #: blocked and nothing further is typed into it.
+    questions: list[Question] = field(default_factory=list)
+    resume: str = ""
+    resume_reason: str = ""
+    note: str = ""
+    updated: float = field(default_factory=time.time)
+
+    def summary(self) -> dict[str, Any]:
+        """What the caller sees. Values included: it is the caller's own data."""
+        return {
+            "id": self.id,
+            "url": self.url,
+            "title": self.title,
+            "company": self.company,
+            "state": self.state.value,
+            "adapter": self.adapter,
+            "counts": {
+                "filled": len(self.filled),
+                "needs_you": len(self.needs_you),
+                "not_filled": len(self.not_filled),
+            },
+            "filled": self.filled,
+            "needs_you": self.needs_you,
+            "not_filled": self.not_filled,
+            "questions": [
+                {"label": q.label, "kind": q.kind, "options": q.options} for q in self.questions
+            ],
+            "resume": self.resume,
+            "resume_reason": self.resume_reason,
+            "note": self.note,
+        }
+
+
+class ApplyRunner:
+    """The browser, and the only thing allowed to touch it."""
+
+    def __init__(
+        self,
+        *,
+        answers_path: Path | None = None,
+        gaps_path: Path | None = None,
+        receipts_path: Path | None = None,
+        profile_dir: Path | None = None,
+        headless: bool = False,
+    ) -> None:
+        self._answers_path = answers_path
+        self._gaps_path = gaps_path
+        self._receipts_path = receipts_path
+        self._profile_dir = profile_dir or PROFILE_DIR
+        self._headless = headless
+
+        self._pw: Any = None
+        self._context: BrowserContext | None = None
+        self._lock = asyncio.Lock()
+
+        self.tabs: dict[str, Tab] = {}
+        self._pages: dict[str, Page] = {}
+        self._pending: list[dict[str, str]] = []
+        self.concurrency = DEFAULT_CONCURRENCY
+
+    # ── lifecycle ─────────────────────────────────────────────────────────
+
+    @property
+    def alive(self) -> bool:
+        """True when a browser is open."""
+        return self._context is not None
+
+    @staticmethod
+    def _launch_hint(detail: str) -> str:
+        """Turn Playwright's launch failures into something actionable."""
+        if "Executable doesn" in detail:
+            return "Chromium is not installed. Run: python -m playwright install chromium"
+        if "existing browser session" in detail or "already in use" in detail:
+            return (
+                "The browser profile is locked by a Chromium that is still running. "
+                "Close that window, or stop the run and start it again."
+            )
+        return f"the browser would not start: {detail}"
+
+    @staticmethod
+    def _fill_bundle() -> str:
+        """The filler's own scripts, concatenated in load order."""
+        parts = [(_FILL_DIR / name).read_text(encoding="utf-8") for name in _FILL_SCRIPTS]
+        return "\n;\n".join(parts)
+
+    async def _ensure_browser(self) -> BrowserContext:
+        if self._context is not None:
+            return self._context
+        from playwright.async_api import async_playwright
+
+        self._profile_dir.mkdir(parents=True, exist_ok=True)
+        self._pw = await async_playwright().start()
+        try:
+            context = await self._pw.chromium.launch_persistent_context(
+                user_data_dir=str(self._profile_dir),
+                headless=self._headless,
+                viewport=None,
+                args=["--start-maximized", "--disable-blink-features=AutomationControlled"],
+            )
+        except Exception as exc:
+            await self._pw.stop()
+            self._pw = None
+            raise RuntimeError(self._launch_hint(str(exc))) from exc
+
+        # Injected before any of the page's own scripts, so the filler is
+        # there whatever the page does to the document afterwards. This is
+        # also why no content security policy can keep it out.
+        await context.add_init_script(script=self._fill_bundle())
+        typed: BrowserContext = context
+        self._context = typed
+        logger.info("Apply runner: browser up | profile={}", self._profile_dir)
+        return typed
+
+    async def stop(self) -> dict[str, Any]:
+        """Close the browser. Anything unsubmitted stays unsubmitted."""
+        async with self._lock:
+            context, self._context = self._context, None
+            pw, self._pw = self._pw, None
+            self.tabs.clear()
+            self._pages.clear()
+            self._pending.clear()
+        if context is not None:
+            try:
+                await context.close()
+            except Exception:
+                logger.debug("Apply runner: context was already closed")
+        if pw is not None:
+            await pw.stop()
+        logger.info("Apply runner: browser down")
+        return {"stopped": context is not None}
+
+    # ── the run ───────────────────────────────────────────────────────────
+
+    async def start(
+        self,
+        postings: Iterable[dict[str, str]],
+        concurrency: int | None = None,
+    ) -> dict[str, Any]:
+        """Open the browser if needed and begin working through *postings*."""
+        self.concurrency = clamp_concurrency(concurrency)
+        fresh = [p for p in postings if p.get("url")]
+        async with self._lock:
+            await self._ensure_browser()
+            known = {t.url for t in self.tabs.values()} | {p["url"] for p in self._pending}
+            self._pending.extend(p for p in fresh if p["url"] not in known)
+            await self._pump()
+        return self.status()
+
+    def status(self) -> dict[str, Any]:
+        """Everything about the run. Reads state only, so it never blocks."""
+        tabs = [t.summary() for t in self.tabs.values()]
+        blocked = [t for t in tabs if t["state"] == TabState.BLOCKED.value]
+        return {
+            "alive": self.alive,
+            "concurrency": self.concurrency,
+            "waiting": len(self._pending),
+            "open": len(tabs),
+            "blocked": len(blocked),
+            "ready_to_submit": sum(1 for t in tabs if t["state"] == TabState.FILLED.value),
+            "submitted": sum(1 for t in tabs if t["state"] == TabState.SUBMITTED.value),
+            "tabs": tabs,
+            # Lifted out because this is the list that needs a reply before
+            # the run can finish.
+            "questions": [
+                {"tab": t["id"], "title": t["title"], "url": t["url"], **q}
+                for t in blocked
+                for q in t["questions"]
+            ],
+        }
+
+    def _free_slots(self) -> int:
+        busy = sum(
+            1 for t in self.tabs.values() if t.state not in {TabState.SUBMITTED, TabState.FAILED}
+        )
+        return max(0, self.concurrency - busy)
+
+    async def _pump(self) -> None:
+        """Open tabs up to the limit, and fill each one."""
+        while self._free_slots() > 0 and self._pending:
+            posting = self._pending.pop(0)
+            tab = Tab(
+                id=uuid.uuid4().hex[:8],
+                url=posting["url"],
+                title=posting.get("title", ""),
+                company=posting.get("company", ""),
+            )
+            self.tabs[tab.id] = tab
+            try:
+                await self._open(tab)
+            except Exception as exc:
+                tab.state = TabState.FAILED
+                tab.note = str(exc)
+                logger.warning("Apply runner: could not open {} | {}", tab.url, exc)
+
+    async def _open(self, tab: Tab) -> None:
+        context = await self._ensure_browser()
+        page = await context.new_page()
+        self._pages[tab.id] = page
+        # The overlay's Submit button calls straight back into this process.
+        # Nothing else can reach submit, which is what keeps that click a
+        # human one.
+        tab_id = tab.id
+
+        async def _submit_binding(_source: Any) -> dict[str, Any]:
+            return await self.submit(tab_id)
+
+        async def _recheck_binding(_source: Any) -> dict[str, Any]:
+            return await self.recheck(tab_id)
+
+        await page.expose_binding("__jsSubmit", _submit_binding)
+        # Typing the two or three fields only a human can answer has to lead
+        # somewhere. Without this the Submit button stays disabled for ever
+        # and the filled form is stranded.
+        await page.expose_binding("__jsRecheck", _recheck_binding)
+        await page.goto(tab.url, wait_until="domcontentloaded", timeout=_PAGE_TIMEOUT)
+        await page.wait_for_timeout(1500)
+        if not tab.title:
+            tab.title = await page.title()
+        await self._reach_form(page)
+        await self._fill(tab)
+
+    async def _reach_form(self, page: Page) -> None:
+        """Get from a job description to the application form.
+
+        A tracker stores the posting's URL, which on Lever and most Workday
+        tenants is the advert, not the form. Without this the scan finds no
+        fields and the tab reports an empty form rather than an unopened one.
+
+        Two ways, cheapest first: the ``/apply`` page Lever and Ashby serve,
+        then an Apply button clicked for real.
+        """
+        if await page.evaluate("() => (window.__jsFill.labels().fields || []).length"):
+            return
+
+        url = page.url.split("?")[0].rstrip("/")
+        if not url.endswith("/apply"):
+            try:
+                await page.goto(f"{url}/apply", wait_until="domcontentloaded", timeout=30_000)
+                await page.wait_for_timeout(1200)
+                if await page.evaluate("() => (window.__jsFill.labels().fields || []).length"):
+                    return
+                await page.go_back(wait_until="domcontentloaded", timeout=30_000)
+                await page.wait_for_timeout(800)
+            except Exception as exc:
+                logger.debug("Apply runner: no /apply page | {}", exc)
+
+        spot = await page.evaluate(_APPLY_BUTTON_JS)
+        if not spot:
+            return
+        await page.mouse.click(spot["x"], spot["y"])
+        await page.wait_for_timeout(2000)
+
+    async def _fill(self, tab: Tab) -> None:
+        """Scan the form, answer what we can, stop on what we cannot."""
+        from job_sentinel.profile import load_answers
+
+        page = self._pages[tab.id]
+        tab.state = TabState.SCANNING
+        tab.filled, tab.needs_you, tab.not_filled, tab.questions = [], [], [], []
+
+        scan = await page.evaluate("() => window.__jsFill.labels()")
+        tab.adapter = scan.get("adapter", "")
+        if scan.get("review"):
+            tab.state = TabState.NEEDS_YOU
+            tab.note = "this is the review step, read it and submit it yourself"
+            await self._paint(tab)
+            return
+
+        fields = scan.get("fields", [])
+        if not fields:
+            # Reached when the form is behind a sign-in, which is how most
+            # Workday tenants work. Saying "no resume field" here would send
+            # the applicant looking for a field on a page that has no form on
+            # it at all.
+            tab.state = TabState.NEEDS_YOU
+            tab.note = (
+                "no form on this page. It is probably behind a sign-in: "
+                "sign in or create the account in this tab, then rescan."
+            )
+            tab.needs_you.append({"label": "The application form", "why": tab.note})
+            await self._paint(tab)
+            return
+
+        bank = load_answers(self._answers_path)
+        plan: list[dict[str, Any]] = []
+
+        for item in fields:
+            label = item.get("label", "")
+            stored = bank.find(label)
+            if stored is None:
+                tab.questions.append(
+                    Question(
+                        label=label,
+                        kind=item.get("kind", "text"),
+                        options=item.get("options") or [],
+                        index=item.get("i", -1),
+                    )
+                )
+                continue
+            if bank.is_private(stored.id) or not stored.answerable:
+                tab.needs_you.append(
+                    {"label": label, "why": stored.note or "you answer this one yourself"}
+                )
+                continue
+            candidates = [stored.value, *[o for o in stored.options if o != stored.value]]
+            plan.append({"i": item["i"], "label": label, "candidates": candidates})
+
+        self._record_gaps(tab)
+
+        # Anything typed now would go into a form that is leaving incomplete,
+        # so the tab waits instead.
+        if tab.questions:
+            tab.state = TabState.BLOCKED
+            tab.note = f"{len(tab.questions)} question(s) have no stored answer"
+            await self._paint(tab)
+            return
+
+        results = await page.evaluate("(plan) => window.__jsFill.apply(plan)", plan)
+        by_index = {p["i"]: p for p in plan}
+        for row in results.get("results", []):
+            entry = by_index.get(row.get("i"), {})
+            label = row.get("label") or entry.get("label", "")
+            if row.get("ok"):
+                tab.filled.append({"label": label, "value": str(row.get("value") or "")})
+                continue
+            reason = str(row.get("reason") or "not filled")
+            # A control that wants a trusted gesture is exactly what this
+            # runner can give it, unlike the extension. Two cases reach here:
+            # an adapter that recognised a custom dropdown and said so, and a
+            # plain-looking text box that silently reverted what was typed,
+            # which on Lever is how its location autocomplete behaves.
+            if "real click" in reason or "gesture" in reason or "rejected the value" in reason:
+                landed = await self._click_through(
+                    page, row.get("i", -1), entry.get("candidates", [])
+                )
+                if landed:
+                    tab.filled.append({"label": label, "value": landed})
+                    continue
+                reason = "typing it for real did not take either"
+            tab.not_filled.append({"label": label, "why": reason})
+
+        await self._attach_resume(tab)
+        self._write_receipt(tab)
+
+        tab.state = TabState.FILLED if not (tab.needs_you or tab.not_filled) else TabState.NEEDS_YOU
+        tab.note = "" if tab.state is TabState.FILLED else "some fields still need you"
+        await self._paint(tab)
+
+    async def _click_through(self, page: Page, index: int, candidates: list[str]) -> str | None:
+        """Finish a control with real mouse and keyboard input.
+
+        This is the thing the extension could not do. The page says where the
+        control is, the mouse goes there, and the input arrives trusted.
+
+        Two kinds of control end up here. A custom dropdown, which needs an
+        option clicked, and a plain-looking text box that reverted a scripted
+        value, which on Lever is how its location autocomplete behaves. The
+        same sequence handles both: type it, take an offered option if one
+        fits, otherwise check what the control actually kept.
+
+        Returns what landed, or None. Never a partial value: a half-typed
+        city left in a box is worse than an empty one, because it goes out
+        looking filled.
+        """
+        if index < 0 or not candidates:
+            return None
+        box = await page.evaluate("(i) => window.__jsFill.locate(i)", index)
+        if not box:
+            return None
+        await page.mouse.click(box["x"], box["y"])
+        await page.wait_for_timeout(400)
+
+        for want in candidates:
+            landed = await self._pick_option(page, want)
+            if landed:
+                return landed
+
+            # Type the whole answer. Typing a prefix was how a location field
+            # ended up holding "Richardson, Texas, U".
+            await self._clear(page)
+            await page.keyboard.type(want, delay=18)
+            await page.wait_for_timeout(700)
+
+            landed = await self._pick_option(page, want)
+            if landed:
+                return landed
+
+            kept = str(await page.evaluate(_TYPED_VALUE_JS, index) or "")
+            if kept and _same_value(kept, want):
+                return kept
+            await self._clear(page)
+
+        await page.keyboard.press("Escape")
+        return None
+
+    @staticmethod
+    async def _clear(page: Page) -> None:
+        """Empty the focused control, so nothing half-typed is left behind."""
+        await page.keyboard.press("Control+A")
+        await page.keyboard.press("Delete")
+        await page.wait_for_timeout(150)
+
+    @staticmethod
+    async def _pick_option(page: Page, want: str) -> str | None:
+        """Click the open option matching *want*, if one is showing."""
+        needle = want.strip().lower()
+        if not needle:
+            return None
+        for option in await page.evaluate("() => window.__jsFill.openOptions()"):
+            text = str(option.get("text", "")).strip()
+            low = text.lower()
+            if low == needle or low.startswith(needle):
+                await page.mouse.click(option["x"], option["y"])
+                await page.wait_for_timeout(350)
+                return text
+        return None
+
+    async def _attach_resume(self, tab: Tab) -> None:
+        """Put the routed resume in the resume slot, with a real file set."""
+        from job_sentinel.profile import load_answers
+
+        bank = load_answers(self._answers_path)
+        route = bank.route_resume(tab.title, "")
+        if not route.file or not bank.resume_root:
+            tab.needs_you.append({"label": "Resume", "why": route.reason or "no resume routed"})
+            return
+        path = (Path(bank.resume_root).expanduser() / route.file).resolve()
+        if not path.is_file():
+            tab.needs_you.append({"label": "Resume", "why": f"{route.file} is not on disk"})
+            return
+
+        page = self._pages[tab.id]
+        slot = await page.evaluate(
+            "() => { const u = window.__jsFill.resumeUpload(window.__jsFill.findUploads());"
+            " return u ? { label: u.label, id: u.input.id || '', name: u.input.name || '' }"
+            " : null; }"
+        )
+        if not slot:
+            tab.needs_you.append({"label": "Resume", "why": "no empty resume field on this page"})
+            return
+        try:
+            if slot["id"]:
+                locator = page.locator(f"#{slot['id']}")
+            elif slot["name"]:
+                locator = page.locator(f"input[type=file][name='{slot['name']}']")
+            else:
+                locator = page.locator("input[type=file]").first
+            await locator.set_input_files(str(path))
+            await page.wait_for_timeout(500)
+            tab.resume = path.name
+            tab.resume_reason = route.reason
+            tab.filled.append({"label": slot["label"], "value": path.name})
+        except Exception as exc:
+            tab.needs_you.append({"label": slot["label"], "why": f"could not attach: {exc}"})
+
+    # ── answering, re-running, finishing ──────────────────────────────────
+
+    async def answer(
+        self,
+        label: str,
+        value: str,
+        *,
+        kind: str = "text",
+        remember: bool = True,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Answer a blocked question, and let every tab waiting on it carry on.
+
+        Storing is the point. A question answered once should never be asked
+        again, which is the whole reason a tab stops rather than skipping.
+
+        An empty *value* means "this one is deliberately left blank": the
+        question stops blocking, and the tab shows it as something the
+        applicant decides. Plenty of form questions should not be answered
+        from a store at all, either because they depend on the posting, like
+        which office you want, or because inventing one would put something
+        untrue on an application. Recording that decision is worth as much as
+        recording an answer, because otherwise the same question stops the
+        next run too.
+        """
+        async with self._lock:
+            if remember:
+                self._remember(label, value, kind, note)
+            key = label.strip().casefold()
+            waiting = [
+                tab.id
+                for tab in self.tabs.values()
+                if tab.state is TabState.BLOCKED
+                and any(q.label.strip().casefold() == key for q in tab.questions)
+            ]
+            for tab_id in waiting:
+                if tab_id in self._pages:
+                    await self._fill(self.tabs[tab_id])
+        return {"stored": remember, "unblocked": waiting, **self.status()}
+
+    def _remember(self, label: str, value: str, kind: str, note: str = "") -> None:
+        """Write an answer, or a decision to leave it blank, into the bank."""
+        from job_sentinel.profile import AnswerField, FieldKind, load_answers, save_answers
+        from job_sentinel.profile.answers import normalise
+
+        bank = load_answers(self._answers_path)
+        wording = normalise(label)
+        slug = wording.replace(" ", "_")[:48] or f"q_{uuid.uuid4().hex[:6]}"
+        blank = not value.strip()
+        try:
+            control = FieldKind(kind)
+        except ValueError:
+            control = FieldKind.TEXT
+
+        existing = next((f for f in bank.fields if f.id == slug), None)
+        if existing is not None:
+            existing.value = None if blank else value
+            if note:
+                existing.note = note
+            if wording and wording not in existing.match:
+                existing.match.append(wording)
+        else:
+            bank.fields.append(
+                AnswerField(
+                    id=slug,
+                    match=[wording],
+                    kind=control,
+                    value=None if blank else value,
+                    note=note or ("left blank on purpose" if blank else ""),
+                )
+            )
+        # A field with no value has to be listed as the applicant's, or the
+        # filler treats it as a stored answer it simply failed to apply.
+        if blank and slug not in bank.private:
+            bank.private.append(slug)
+        elif not blank and slug in bank.private:
+            bank.private.remove(slug)
+        save_answers(bank, self._answers_path)
+
+    async def rescan(self, tab_id: str) -> dict[str, Any]:
+        """Fill a tab again, picking up anything answered since."""
+        async with self._lock:
+            tab = self.tabs.get(tab_id)
+            if tab is None or tab_id not in self._pages:
+                msg = f"no open tab {tab_id}"
+                raise LookupError(msg)
+            await self._fill(tab)
+            return tab.summary()
+
+    async def skip(self, tab_id: str) -> dict[str, Any]:
+        """Give up on one posting and open the next in its place."""
+        async with self._lock:
+            tab = self.tabs.get(tab_id)
+            if tab is None:
+                msg = f"no tab {tab_id}"
+                raise LookupError(msg)
+            tab.state = TabState.FAILED
+            tab.note = "skipped"
+            page = self._pages.pop(tab_id, None)
+            if page is not None:
+                await page.close()
+            await self._pump()
+        return self.status()
+
+    async def submit(self, tab_id: str) -> dict[str, Any]:
+        """Press the form's own submit button.
+
+        Reached only from the ``__jsSubmit`` binding, which is reached only
+        from the button in that tab's overlay. There is no API route to this
+        and nothing calls it on a timer or in a loop: one click by one person
+        sends one application.
+        """
+        tab = self.tabs.get(tab_id)
+        page = self._pages.get(tab_id)
+        if tab is None or page is None:
+            return {"ok": False, "reason": "that tab is gone"}
+        if tab.state is TabState.SUBMITTED:
+            return {"ok": False, "reason": "this one has already been submitted"}
+
+        found = await page.evaluate(
+            "() => { const c = window.__jsFill.findSubmitControl();"
+            " if (!c) return null;"
+            " c.scrollIntoView({ block: 'center' });"
+            " return (c.innerText || c.value || 'submit').trim(); }"
+        )
+        if not found:
+            tab.note = "could not find the form's own submit button"
+            return {"ok": False, "reason": tab.note}
+
+        await page.wait_for_timeout(300)
+        box = await page.evaluate(
+            "() => { const c = window.__jsFill.findSubmitControl();"
+            " if (!c) return null; const b = c.getBoundingClientRect();"
+            " return { x: Math.round(b.left + b.width / 2),"
+            "          y: Math.round(b.top + b.height / 2) }; }"
+        )
+        if not box:
+            return {"ok": False, "reason": "the submit button moved away"}
+
+        await page.mouse.click(box["x"], box["y"])
+        await page.wait_for_timeout(2500)
+
+        tab.state = TabState.SUBMITTED
+        tab.note = f"you submitted this one ({found})"
+        self._mark_submitted(tab)
+        logger.info("Apply runner: submitted by hand | {}", tab.url)
+        return {"ok": True, "button": found, "url": tab.url}
+
+    async def recheck(self, tab_id: str) -> dict[str, Any]:
+        """See whether the fields left to a human have been answered yet.
+
+        Deliberately not a re-fill. Nothing here types anything: it reads the
+        controls the applicant was asked to complete and, once they all hold
+        something, enables the Submit button. A re-fill would stamp over what
+        they just typed.
+        """
+        tab = self.tabs.get(tab_id)
+        page = self._pages.get(tab_id)
+        if tab is None or page is None:
+            msg = f"no open tab {tab_id}"
+            raise LookupError(msg)
+        if tab.state is TabState.SUBMITTED:
+            return {"ready": False, "reason": "already submitted"}
+
+        outstanding = [row["label"] for row in (*tab.needs_you, *tab.not_filled)]
+        answered = await page.evaluate(_ANSWERED_JS, outstanding)
+        done = {str(a) for a in answered}
+        tab.needs_you = [r for r in tab.needs_you if r["label"] not in done]
+        tab.not_filled = [r for r in tab.not_filled if r["label"] not in done]
+        for label in done:
+            tab.filled.append({"label": label, "value": "(you typed this)"})
+
+        if not tab.needs_you and not tab.not_filled and not tab.questions:
+            tab.state = TabState.FILLED
+            tab.note = ""
+        else:
+            left = len(tab.needs_you) + len(tab.not_filled)
+            tab.note = f"{left} still empty"
+        self._write_receipt(tab)
+        await self._paint(tab)
+        return {"ready": tab.state is TabState.FILLED, "answered": sorted(done)}
+
+    async def screenshot(self, tab_id: str) -> bytes:
+        """A picture of one tab.
+
+        The run is driven from somewhere else, so there has to be a way to
+        see what the person at the machine is being shown without standing
+        next to them.
+        """
+        page = self._pages.get(tab_id)
+        if page is None:
+            msg = f"no open tab {tab_id}"
+            raise LookupError(msg)
+        shot: bytes = await page.screenshot(full_page=False)
+        return shot
+
+    # ── what the run writes down ──────────────────────────────────────────
+
+    def _record_gaps(self, tab: Tab) -> None:
+        from job_sentinel.profile import load_gaps, record_gaps, save_gaps
+
+        if not tab.questions:
+            return
+        try:
+            log, added, bumped = record_gaps(
+                [
+                    {
+                        "label": q.label,
+                        "kind": q.kind,
+                        "options": q.options,
+                        "ats": tab.adapter,
+                        "url": tab.url,
+                    }
+                    for q in tab.questions
+                ],
+                path=self._gaps_path,
+                log=load_gaps(self._gaps_path),
+            )
+            if added or bumped:
+                save_gaps(log, self._gaps_path)
+        except OSError as exc:
+            logger.debug("Apply runner: could not record gaps | {}", exc)
+
+    def _write_receipt(self, tab: Tab) -> None:
+        from job_sentinel.core.receipts import record_receipt, save_receipts
+
+        try:
+            log, _ = record_receipt(
+                {
+                    "url": tab.url,
+                    "title": tab.title,
+                    "company": tab.company,
+                    "ats": tab.adapter,
+                    "resume": tab.resume,
+                    "resume_reason": tab.resume_reason,
+                    "fields": [
+                        *(
+                            {"label": f["label"], "outcome": "filled", "value": f.get("value", "")}
+                            for f in tab.filled
+                        ),
+                        *(
+                            {"label": f["label"], "outcome": "needs_you", "reason": f["why"]}
+                            for f in tab.needs_you
+                        ),
+                        *(
+                            {"label": f["label"], "outcome": "not_filled", "reason": f["why"]}
+                            for f in tab.not_filled
+                        ),
+                    ],
+                },
+                path=self._receipts_path,
+            )
+            save_receipts(log, self._receipts_path)
+        except (OSError, ValueError) as exc:
+            logger.debug("Apply runner: could not write the receipt | {}", exc)
+
+    def _mark_submitted(self, tab: Tab) -> None:
+        from job_sentinel.core.receipts import mark_submitted, save_receipts
+
+        try:
+            log, moved = mark_submitted(tab.url, path=self._receipts_path)
+            if moved:
+                save_receipts(log, self._receipts_path)
+        except OSError as exc:
+            logger.debug("Apply runner: could not mark the receipt | {}", exc)
+
+    # ── the overlay ───────────────────────────────────────────────────────
+
+    async def _paint(self, tab: Tab) -> None:
+        """Show the tab what happened, and a Submit button if it earned one."""
+        page = self._pages.get(tab.id)
+        if page is None:
+            return
+        payload = {
+            "adapter": tab.adapter or "this form",
+            "filled": tab.filled,
+            "needsYou": [
+                *tab.needs_you,
+                *({"label": q.label, "why": "waiting on an answer"} for q in tab.questions),
+            ],
+            "notFilled": tab.not_filled,
+            "resume": tab.resume,
+            "state": tab.state.value,
+            "note": tab.note,
+            "ready": tab.state is TabState.FILLED,
+        }
+        try:
+            await page.evaluate(_PAINT_JS, payload)
+        except Exception as exc:
+            logger.debug("Apply runner: could not paint the overlay | {}", exc)
+
+
+#: What a control holds now, by index into the last scan.
+#:
+#: Used after typing for real into a field that reverted a scripted value.
+#: Reading it back is the only way to tell the two apart.
+_TYPED_VALUE_JS = """
+(i) => {
+  const ns = window.__jsFill;
+  const found = ns.locate(i);
+  if (!found) return "";
+  const el = document.elementFromPoint(found.x, found.y);
+  const SEL = "input, textarea, select";
+  const control = el && (el.matches(SEL) ? el : el.querySelector(SEL));
+  return control && ns.hasValue(control) ? String(control.value || "") : "";
+}
+"""
+
+#: Where the Apply button is, if the page is still showing the advert.
+#:
+#: Matched on the words a person reads, like everything else here. "Apply
+#: with LinkedIn" and "Apply with Indeed" are excluded on purpose: they hand
+#: the application to a third party and sign in as somebody.
+_APPLY_BUTTON_JS = """
+() => {
+  const ns = window.__jsFill;
+  const WANT = /^(apply|apply now|apply for this job|start( your)? application|i'?m interested)$/i;
+  const SKIP = /linkedin|indeed|google|facebook|seek|xing/i;
+  const nodes = document.querySelectorAll("a, button, [role=button], input[type=submit]");
+  for (const el of nodes) {
+    if (!ns.isVisible(el)) continue;
+    const text = (ns.visibleText(el) || el.value || "").trim();
+    if (!WANT.test(text) || SKIP.test(text)) continue;
+    el.scrollIntoView({ block: "center" });
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+  }
+  return null;
+}
+"""
+
+#: Which of the named labels now hold a value.
+#:
+#: Reads only. The scan is redone because a form can add or move controls
+#: while someone fills it in, and a stale element reference would report on a
+#: field that is no longer on the page.
+_ANSWERED_JS = """
+(labels) => {
+  const ns = window.__jsFill;
+  const wanted = new Set(labels);
+  const scan = ns.labels();
+  const done = [];
+  for (const f of scan.fields || []) {
+    if (!wanted.has(f.label)) continue;
+    const found = ns.locate(f.i);
+    if (!found) continue;
+    const el = document.elementFromPoint(found.x, found.y);
+    const SEL = "input, textarea, select";
+    const control = el && (el.matches(SEL) ? el : el.querySelector(SEL));
+    if (control && ns.hasValue(control)) done.push(f.label);
+  }
+  return done;
+}
+"""
+
+#: Draws the overlay and wires its Submit button to the binding.
+#:
+#: The button is the only way to submit. It is deliberately disabled while
+#: anything still needs a human, and its label says what it is about to do,
+#: because the one thing nobody should be surprised by is an application
+#: having gone out.
+_PAINT_JS = """
+(data) => {
+  const ns = window.__jsFill;
+  if (!window.__jsOverlay) {
+    window.__jsOverlay = ns.createOverlay({ adapterLabel: data.adapter, onScan: null });
+  }
+  const o = window.__jsOverlay;
+  o.setGroups({ filled: data.filled, needsYou: data.needsYou, notFilled: data.notFilled });
+  o.setCount(`${data.filled.length} filled`);
+
+  if (data.state === "blocked") {
+    o.setStatus(data.note || "Waiting on an answer.", true);
+    o.setAction("Waiting for an answer", null, { disabled: true });
+    return;
+  }
+  if (data.state === "submitted") {
+    o.setStatus(data.note || "Submitted.", "good");
+    o.setAction("Submitted", null, { disabled: true });
+    return;
+  }
+  if (!data.ready) {
+    o.setStatus(
+      (data.note ? data.note + ". " : "") +
+        "Click a row to jump to the field. Type it, then press the button.",
+      true,
+    );
+    o.setAction("I have filled these, check again", async () => {
+      o.setStatus("Checking…");
+      const out = await window.__jsRecheck();
+      if (!out || !out.ready) {
+        o.setStatus("Still something empty. Click a row above to find it.", true);
+        o.setAction("I have filled these, check again", arguments.callee, {});
+      }
+    });
+    return;
+  }
+
+  const send = async () => {
+    o.setStatus("Submitting\\u2026");
+    o.setAction("Submitting\\u2026", null, { disabled: true });
+    const out = await window.__jsSubmit();
+    if (out && out.ok) {
+      o.setStatus("Submitted.", "good");
+      o.setAction("Submitted", null, { disabled: true });
+    } else {
+      o.setStatus(`Not submitted: ${(out && out.reason) || "unknown"}`, true);
+      o.setAction("Submit this application", send, { ready: true });
+    }
+  };
+
+  o.setStatus(
+    `Everything filled${data.resume ? ", resume attached: " + data.resume : ""}. ` +
+      "Read it, then submit.",
+    "good",
+  );
+  o.setAction("Submit this application", send, { ready: true });
+}
+"""
+
+
+_RUNNER: ApplyRunner | None = None
+
+
+def get_runner(**kwargs: Any) -> ApplyRunner:
+    """The one runner for this process.
+
+    A second headed browser filling the same queue would double-apply, so
+    there is deliberately only ever one.
+    """
+    global _RUNNER
+    if _RUNNER is None:
+        _RUNNER = ApplyRunner(**kwargs)
+    return _RUNNER
