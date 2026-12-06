@@ -277,3 +277,87 @@ test("clearing a field is a success", () => {
   assert.equal(ns.sameValue("", ""), true);
   assert.equal(ns.sameValue("leftover", ""), false);
 });
+
+// ── is this text a question, or machinery? ─────────────────────────────────
+
+test("a real question is a plausible label", () => {
+  for (const text of [
+    "Are you legally authorized to work in the United States?",
+    "Desired Pay",
+    "County",
+    "Date Available",
+  ]) {
+    assert.equal(ns.plausibleLabel(text), true, text);
+  }
+});
+
+test("a date format hint is not a question", () => {
+  // Found on a live form: the placeholder became a question with no stored
+  // answer, and stopped the tab over a field that was asking nothing.
+  for (const text of ["MM/DD/YYYY", "mm/dd/yyyy", "(MM/YYYY)", "YYYY-MM-DD"]) {
+    assert.equal(ns.plausibleLabel(text), false, text);
+  }
+});
+
+test("an instruction about using the control is not a question", () => {
+  for (const text of ["Type an award and press enter", "Start typing to search", "Select one"]) {
+    assert.equal(ns.plausibleLabel(text), false, text);
+  }
+});
+
+test("a field name that leaked through is not a question", () => {
+  for (const text of ["info.howDidYouHearAboutUs", "firstName", "candidate.email"]) {
+    assert.equal(ns.plausibleLabel(text), false, text);
+  }
+});
+
+test("a real question containing a capital mid-word still passes", () => {
+  // "iPhone" or "McKinsey" must not be read as a camelCase identifier,
+  // because a label with spaces in it is prose.
+  assert.equal(ns.plausibleLabel("Do you own an iPhone?"), true);
+  assert.equal(ns.plausibleLabel("Have you worked at McKinsey?"), true);
+});
+
+test("empty and absurd text is rejected", () => {
+  assert.equal(ns.plausibleLabel(""), false);
+  assert.equal(ns.plausibleLabel("x"), false);
+  assert.equal(ns.plausibleLabel("?"), false);
+  assert.equal(ns.plausibleLabel("a".repeat(200)), false);
+});
+
+test("a label that swallowed its own value is trimmed", () => {
+  // A live form gave "CountryUnited States" for a picker already set, so
+  // the question and the answer ran together and nothing matched it.
+  assert.equal(ns.labelWithoutValue("CountryUnited States", "United States"), "Country");
+});
+
+test("a label is left alone when it does not end in the value", () => {
+  assert.equal(ns.labelWithoutValue("Country", "United States"), "Country");
+  assert.equal(ns.labelWithoutValue("Country", ""), "Country");
+});
+
+test("a one-character value is not stripped", () => {
+  // It is as likely to be the last letter of the question as an answer.
+  assert.equal(ns.labelWithoutValue("Grade A", "A"), "Grade A");
+});
+
+test("trimming ignores case, as the rendered text often differs", () => {
+  assert.equal(ns.labelWithoutValue("Countryunited states", "United States"), "Country");
+});
+
+test("a snake_case field name is not a question", () => {
+  // "base_query" was a search box on the careers page, not part of the
+  // application at all, and it stopped the tab.
+  assert.equal(ns.plausibleLabel("base_query"), false);
+  assert.equal(ns.plausibleLabel("candidate_first_name"), false);
+});
+
+test("a one-word question is still a question", () => {
+  for (const text of ["County", "Gender", "Pronouns", "Website"]) {
+    assert.equal(ns.plausibleLabel(text), true, text);
+  }
+});
+
+test("a one-word question with punctuation survives the identifier rule", () => {
+  assert.equal(ns.plausibleLabel("Citizenship?"), true);
+});

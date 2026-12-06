@@ -798,11 +798,18 @@ def create_app(
                 saved = repo.list_applications(stage=ApplicationStage.SAVED, limit=req.limit)
             finally:
                 repo.close()
-            postings = [
+            from job_sentinel.core.runner import is_aggregator, is_refused
+
+            # The tracker holds whatever the source gave, and roughly half of
+            # it is listing sites. LinkedIn is dropped outright, and the rest
+            # go behind the direct boards: an aggregator is a sign-in wall in
+            # front of a form that lives on the employer's own site.
+            usable = [
                 {"url": a.url, "title": a.title, "company": a.employer}
                 for a in saved
-                if a.url and not getattr(a, "filled", False)
+                if a.url and not getattr(a, "filled", False) and not is_refused(a.url)
             ]
+            postings = sorted(usable, key=lambda p: is_aggregator(p["url"]))
         if not postings:
             raise HTTPException(status_code=409, detail="nothing is queued to apply to")
         try:

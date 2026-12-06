@@ -14,7 +14,7 @@
 
 (() => {
   const ns = window.__jsFill;
-  const { cleanLabel, visibleText, isVisible, hasValue } = ns;
+  const { cleanLabel, plausibleLabel, labelWithoutValue, visibleText, isVisible, hasValue } = ns;
   const { setControlValue, selectOption, chooseRadio } = ns;
 
   const CONTROLS = [
@@ -24,27 +24,42 @@
   ].join(", ");
 
   function labelFor(el) {
-    const by = el.getAttribute("aria-labelledby");
-    if (by) {
-      const text = by
-        .split(/\s+/)
-        .map((id) => visibleText(document.getElementById(id)))
-        .filter(Boolean)
-        .join(" ");
-      if (text) return text;
+    // Every source is checked, not just the last one. A form that puts its
+    // field name in an aria-label, which is where
+    // "info.howDidYouHearAboutUs" came from, would otherwise sail past a
+    // guard that only ran on the fallback.
+    const sources = [
+      () => {
+        const by = el.getAttribute("aria-labelledby");
+        if (!by) return "";
+        return by
+          .split(/\s+/)
+          .map((id) => visibleText(document.getElementById(id)))
+          .filter(Boolean)
+          .join(" ");
+      },
+      () => cleanLabel(el.getAttribute("aria-label") || ""),
+      () =>
+        el.id ? visibleText(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) : "",
+      () => visibleText(el.closest("label")),
+      () => visibleText(el.closest("fieldset")?.querySelector("legend")),
+      () => cleanLabel(el.getAttribute("placeholder") || ""),
+      () => cleanLabel(el.name || ""),
+    ];
+
+    for (const read of sources) {
+      let text = "";
+      try {
+        text = read() || "";
+      } catch {
+        continue; // a selector the page made unusable
+      }
+      text = labelWithoutValue(text, el.value);
+      if (text && plausibleLabel(text)) return text;
     }
-    const aria = el.getAttribute("aria-label");
-    if (aria) return cleanLabel(aria);
-    if (el.id) {
-      const tag = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (tag) return visibleText(tag);
-    }
-    const wrapping = el.closest("label");
-    if (wrapping) return visibleText(wrapping);
-    const legend = el.closest("fieldset")?.querySelector("legend");
-    if (legend) return visibleText(legend);
-    return cleanLabel(el.getAttribute("placeholder") || el.name || "");
+    return "";
   }
+
 
   /** The element that names a radio or checkbox group, if anything does. */
   function groupOf(el) {
@@ -76,8 +91,15 @@
       if (text) return text;
     }
     const aria = group.getAttribute?.("aria-label");
-    if (aria) return cleanLabel(aria);
-    return cleanLabel(el.name || "");
+    if (aria) {
+      const text = cleanLabel(aria);
+      // Checked here too, not only on the single-control path. A live form
+      // put "info.howDidYouHearAboutUs" in the aria-label of a radio group,
+      // and it became a question with no possible answer.
+      if (plausibleLabel(text)) return text;
+    }
+    const named = cleanLabel(el.name || "");
+    return plausibleLabel(named) ? named : "";
   }
 
   function kindOf(el) {
