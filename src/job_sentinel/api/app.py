@@ -41,6 +41,14 @@ from job_sentinel.core.models import (
     GeneratedDocument,
     JobPosting,
 )
+from job_sentinel.core.receipts import (
+    DEFAULT_RECEIPTS_PATH,
+    load_receipts,
+    mark_submitted,
+    record_receipt,
+    save_receipts,
+    summarise,
+)
 from job_sentinel.documents.match import MatchResult, match_profile_to_job
 from job_sentinel.documents.tailor import KeywordTailor, TailorResult
 from job_sentinel.profile import (
@@ -233,6 +241,35 @@ class GapReport(BaseModel):
     gaps: list[ObservedGap] = Field(default_factory=list)
 
 
+class ObservedField(BaseModel):
+    """One field as a filling pass left it.
+
+    Unlike :class:`ObservedGap` this does carry a value, because a receipt
+    that cannot say what was sent answers nothing. ``private`` asks for the
+    value to be stored redacted, so a GPA or an address is not copied into a
+    second file on its way to being proof the question was answered.
+    """
+
+    label: str
+    outcome: str = "needs_you"
+    value: str = ""
+    reason: str = ""
+    kind: str = "text"
+    private: bool = False
+
+
+class ReceiptReport(BaseModel):
+    """What one filling pass did to one posting."""
+
+    url: str
+    title: str = ""
+    company: str = ""
+    ats: str = ""
+    resume: str = ""
+    resume_reason: str = ""
+    fields: list[ObservedField] = Field(default_factory=list)
+
+
 class AnswerMatch(BaseModel):
     """One label resolved against the answer bank.
 
@@ -364,12 +401,14 @@ def create_app(
     answers_path: Path | None = None,
     fieldmap_path: Path | None = None,
     gaps_path: Path | None = None,
+    receipts_path: Path | None = None,
 ) -> FastAPI:
     """Build the FastAPI app. Paths are injectable so tests stay isolated."""
     profile_path = profile_path or DEFAULT_PROFILE_PATH
     answers_path = answers_path or DEFAULT_ANSWERS_PATH
     fieldmap_path = fieldmap_path or DEFAULT_FIELDMAP_PATH
     gaps_path = gaps_path or DEFAULT_GAPS_PATH
+    receipts_path = receipts_path or DEFAULT_RECEIPTS_PATH
     db_path = db_path or (_DATA_DIR / "jobs.db")
     auth_dir = auth_dir or _DATA_DIR
 
@@ -690,6 +729,54 @@ def create_app(
             "fallback": route.fallback,
             "confident": route.confident,
         }
+
+    @app.post("/api/apply/receipt")
+    def post_receipt(req: ReceiptReport) -> dict[str, Any]:
+        """Record what a filling pass did to one posting.
+
+        Reachable from an employer's page, like the gap endpoint, so the same
+        caution applies: a page can write a receipt, but a receipt decides
+        nothing. It cannot change the answer bank, and ``submitted`` is not
+        settable here at all.
+        """
+        log, receipt = record_receipt(req.model_dump(), path=receipts_path)
+        save_receipts(log, receipts_path)
+        return {
+            "url": receipt.url,
+            "resume": receipt.resume,
+            "counts": receipt.counts,
+            "needs_attention": receipt.needs_attention,
+            "total": len(log.receipts),
+        }
+
+    @app.get("/api/apply/receipts")
+    def list_receipts(limit: int = 50, failures_only: bool = False) -> dict[str, Any]:
+        """Recorded passes, newest first, with the totals across all of them.
+
+        ``worst_fields`` is the actionable part: a label that repeatedly holds
+        a value the form refuses means an adapter or a stored wording is
+        wrong, and it names which.
+        """
+        log = load_receipts(receipts_path)
+        rows = log.failures() if failures_only else log.receipts
+        return {
+            "totals": summarise(log.receipts),
+            "worst_fields": [{"label": lbl, "failed": n} for lbl, n in log.worst_fields()],
+            "receipts": [{**r.model_dump(mode="json"), "counts": r.counts} for r in rows[:limit]],
+        }
+
+    @app.post("/api/apply/receipt/submitted")
+    def post_receipt_submitted(url: str) -> dict[str, Any]:
+        """The applicant saying they submitted this one.
+
+        Separate from the receipt itself so nothing in the filling path can
+        reach it. Only a human marks an application sent.
+        """
+        log, moved = mark_submitted(url, path=receipts_path)
+        if not moved:
+            raise HTTPException(status_code=404, detail="no receipt for that posting")
+        save_receipts(log, receipts_path)
+        return {"url": url, "submitted": True}
 
     @app.get("/api/answers/resume/file", response_class=FileResponse)
     def answers_resume_file(title: str, description: str = "") -> FileResponse:
