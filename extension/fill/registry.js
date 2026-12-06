@@ -30,6 +30,34 @@
   const ns = (window.__jsFill = window.__jsFill || {});
   const adapters = [];
 
+  /**
+   * Try several wordings for one answer, stopping at the first that lands.
+   *
+   * The bank stores alternatives because forms word the same option
+   * differently: "Master's Degree", "Master of Science", "MS". Looping
+   * `fill` per wording is the obvious way to use them and it is fine for a
+   * text box, but a custom dropdown has to be opened, filtered and closed
+   * for each attempt. On a live Greenhouse form that took minutes.
+   *
+   * So an adapter may implement `fillAll(field, candidates)` and handle the
+   * whole list in one pass. This is the fallback for those that do not.
+   */
+  async function fillAny(adapter, field, candidates) {
+    if (typeof adapter.fillAll === "function") {
+      return adapter.fillAll(field, candidates);
+    }
+    let last = { ok: false, reason: "no value given" };
+    for (const candidate of candidates) {
+      try {
+        last = await adapter.fill(field, candidate);
+      } catch (err) {
+        last = { ok: false, reason: err.message };
+      }
+      if (last.ok) return { ...last, value: last.value ?? candidate };
+    }
+    return last;
+  }
+
   function registerAdapter(adapter) {
     for (const key of ["id", "label", "matches", "isReviewPage", "scan", "fill"]) {
       if (!adapter[key]) throw new Error(`adapter is missing ${key}`);
@@ -43,5 +71,5 @@
     return adapters.find((a) => a.matches(location)) || null;
   }
 
-  Object.assign(ns, { registerAdapter, pickAdapter, adapters });
+  Object.assign(ns, { registerAdapter, pickAdapter, fillAny, adapters });
 })();

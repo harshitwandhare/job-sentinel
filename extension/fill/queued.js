@@ -183,6 +183,42 @@
     await apply(plan);
   }
 
+  /**
+   * Attach the resume the routing rules picked for this posting.
+   *
+   * Runs after the text fields, not before. Several ATS parse an uploaded
+   * resume and overwrite the form from it, and a parse is worse than the
+   * answer bank: it guesses at the fields the bank already knows exactly.
+   *
+   * A row is returned either way, so an application that went out without a
+   * resume is visible in the overlay rather than silent.
+   */
+  async function attachResume() {
+    const found = ns.resumeUpload(ns.findUploads());
+    if (!found) return null;
+
+    let got;
+    try {
+      got = await chrome.runtime.sendMessage({ type: "resume/for-tab" });
+    } catch (err) {
+      got = { ok: false, reason: err.message };
+    }
+    if (!got?.ok) {
+      return {
+        label: found.label,
+        kind: "file",
+        value: null,
+        why: got?.reason || "could not get the routed resume",
+      };
+    }
+
+    const result = ns.attachFile(found, { name: got.name, bytes: got.bytes });
+    const why = got.confident ? got.reason : `${got.reason} (check this one)`;
+    return result.ok
+      ? { label: found.label, kind: "file", value: got.name, why, attached: true }
+      : { label: found.label, kind: "file", value: null, why: result.reason };
+  }
+
   async function apply(plan) {
     const filled = [];
     const needsYou = [];
@@ -197,18 +233,15 @@
         continue;
       }
 
-      let result = { ok: false, reason: "no value" };
-      for (const candidate of row.candidates || [row.value]) {
-        try {
-          result = await adapter.fill(row.field, candidate);
-        } catch (err) {
-          result = { ok: false, reason: err.message };
-        }
-        if (result.ok) {
-          row.value = candidate;
-          break;
-        }
+      // One call for every stored wording of this answer. An adapter that
+      // has to open a custom dropdown does it once rather than per wording.
+      let result;
+      try {
+        result = await ns.fillAny(adapter, row.field, row.candidates || [row.value]);
+      } catch (err) {
+        result = { ok: false, reason: err.message };
       }
+      if (result.ok && result.value) row.value = result.value;
 
       if (result.ok) {
         filled.push({ ...row, why: "" });
@@ -221,6 +254,9 @@
       }
       await ns.sleep(60); // let the form's own validation settle between fields
     }
+
+    const resume = await attachResume();
+    if (resume) (resume.attached ? filled : needsYou).push(resume);
 
     overlay.setGroups({ filled, needsYou, notFilled });
     overlay.setCount(`${filled.length} filled`);
@@ -248,6 +284,7 @@
       filled: filled.length,
       needsYou: needsYou.length,
       notFilled: notFilled.length,
+      resume: resume?.attached ? resume.value : "",
       note: needsYou.length
         ? needsYou
             .slice(0, 3)

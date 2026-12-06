@@ -40,6 +40,7 @@ __all__ = [
     "ResumeRoute",
     "contains_phrase",
     "example_answers",
+    "is_date_part",
     "load_answers",
     "save_answers",
 ]
@@ -73,6 +74,16 @@ def normalise(label: str) -> str:
     return _SPACE.sub(" ", _PUNCT.sub(" ", folded)).strip()
 
 
+def is_date_part(label: str) -> bool:
+    """True when *label* asks for one component of a date, not a date.
+
+    Exported because the learned field map resolves labels on its own, and a
+    wording taught once must not be able to put a whole date into a month
+    dropdown later. The shape rule outranks anything learned.
+    """
+    return bool(_DATE_PART.search(normalise(label)))
+
+
 def contains_phrase(haystack: str, needle: str) -> bool:
     """True when *needle* appears in *haystack* on whole-word boundaries.
 
@@ -83,6 +94,15 @@ def contains_phrase(haystack: str, needle: str) -> bool:
     if not needle:
         return False
     return re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack) is not None
+
+
+#: Labels that ask for one component of a date rather than a date.
+#:
+#: Greenhouse splits its education dates into "Start date month" and "Start
+#: date year". A stored date answers neither: the month control would reject
+#: "2027-05-17" and the year box would take it whole. Found on a live form,
+#: where a stored availability date was about to be typed into a school date.
+_DATE_PART = re.compile(r"\b(month|year|day)$")
 
 
 class FieldKind(StrEnum):
@@ -183,8 +203,15 @@ class AnswerBank(BaseModel):
         if not text:
             return None
 
+        asks_for_part = is_date_part(label)
+
         best: tuple[int, AnswerField] | None = None
         for field in self.fields:
+            if asks_for_part and field.kind is FieldKind.DATE:
+                # A whole date cannot answer "Start date month". Leaving it
+                # unanswered puts it in front of the applicant; answering it
+                # puts a wrong value in a form nobody reads again.
+                continue
             for phrase in field.match:
                 needle = normalise(phrase)
                 if contains_phrase(text, needle) and (best is None or len(needle) > best[0]):

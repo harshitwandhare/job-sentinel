@@ -73,6 +73,55 @@ async function fetchQueue(limit) {
   return items.filter((a) => !a.filled);
 }
 
+/**
+ * Encode bytes as base64 without blowing the argument limit.
+ *
+ * `String.fromCharCode(...bytes)` on a 200 KB resume spreads two hundred
+ * thousand arguments and throws. Chunked, it does not.
+ */
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/**
+ * The routed resume for a posting, as bytes the tab can attach.
+ *
+ * The worker does this hop rather than the content script. A content script's
+ * fetch carries the employer's origin, so the local API would have to allow
+ * every job board as an origin to answer it, and then any page the applicant
+ * visits could read their answer bank. The worker has host permission and no
+ * such problem.
+ */
+async function fetchResume(title, description = "") {
+  const url =
+    `${await apiBase()}/api/answers/resume/file` +
+    `?title=${encodeURIComponent(title)}&description=${encodeURIComponent(description)}`;
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    let detail = `the local API answered ${resp.status}`;
+    try {
+      detail = (await resp.json()).detail || detail;
+    } catch {
+      /* not a JSON error body */
+    }
+    return { ok: false, reason: detail };
+  }
+  const name = (resp.headers.get("X-Resume-Variant") || "resume.pdf").split("/").pop();
+  return {
+    ok: true,
+    name,
+    bytes: toBase64(await resp.arrayBuffer()),
+    variant: resp.headers.get("X-Resume-Variant") || "",
+    reason: resp.headers.get("X-Resume-Reason") || "",
+    confident: resp.headers.get("X-Resume-Confident") === "1",
+  };
+}
+
 // ── the pump ────────────────────────────────────────────────────────────────
 
 /**
@@ -229,6 +278,15 @@ async function handle(msg, sender) {
       await patch(msg.rowId, { state: msg.state, note: msg.note || "" });
       await pump();
       return {};
+    }
+
+    case "resume/for-tab": {
+      // The tab does not know which posting it is. The worker does, and the
+      // title is what the routing rules read, so the lookup belongs here.
+      const queue = await load();
+      const row = queue.rows.find((r) => r.tabId === sender.tab?.id);
+      if (!row) return { ok: false, reason: "this tab is not in the queue" };
+      return fetchResume(row.title || "", row.description || "");
     }
 
     // ── reported by the content script in a queued tab ──────────────────
