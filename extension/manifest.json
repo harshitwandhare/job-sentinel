@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Sentinel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Clip a job posting into your local Job Sentinel tracker, and fill an application form from your stored answers. Nothing leaves your machine.",
   "action": {
     "default_popup": "popup.html",
@@ -16,13 +16,26 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
+  "background": {
+    "service_worker": "background.js"
+  },
   "permissions": [
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "tabs"
   ],
   "host_permissions": [
     "http://127.0.0.1:8000/*",
-    "http://localhost:8000/*"
+    "http://localhost:8000/*",
+    "https://boards.greenhouse.io/*",
+    "https://job-boards.greenhouse.io/*",
+    "https://*.greenhouse.io/*",
+    "https://jobs.lever.co/*",
+    "https://jobs.ashbyhq.com/*",
+    "https://*.myworkdayjobs.com/*",
+    "https://jobs.smartrecruiters.com/*",
+    "https://*.icims.com/*",
+    "https://*.eightfold.ai/*"
   ]
 }

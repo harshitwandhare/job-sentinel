@@ -386,6 +386,19 @@ btnSaveSettings.addEventListener("click", () => {
   });
 });
 
+/* ── The apply queue ─────────────────────────────────────── */
+
+/**
+ * Open the queue in its own tab rather than inside the popup.
+ *
+ * A popup closes the moment focus leaves it, and the queue's whole job is to
+ * be watched while tabs open and fill beside it.
+ */
+document.getElementById("btn-queue").addEventListener("click", () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("queue.html") });
+  window.close();
+});
+
 /* ── Boot ────────────────────────────────────────────────── */
 
 document.addEventListener("DOMContentLoaded", init);

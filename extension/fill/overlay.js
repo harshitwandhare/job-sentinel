@@ -6,6 +6,19 @@
  * what would go into it, and why anything was skipped. Nothing is typed until
  * "Fill these". The applicant reads the plan first, and always presses submit
  * themselves.
+ *
+ * After a fill the result is grouped rather than listed flat. On a long Workday
+ * form a flat list of forty rows buries the only thing that matters, which is
+ * the handful of fields still waiting on a human. So:
+ *
+ *   Needs you   expanded, and the list the applicant works through.
+ *   Not filled  expanded, with the adapter's own reason.
+ *   Filled      collapsed behind a count. Nobody reads forty green rows.
+ *
+ * `Ready to submit` appears only when nothing needs a human. It scrolls the
+ * form's own submit control into view and marks it. It does not click it, and
+ * there is no code path in this file that dispatches a click to a submit
+ * control. The applicant presses the real button on the real form.
  */
 
 "use strict";
@@ -17,7 +30,7 @@
   :host { all: initial; }
   .panel {
     position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
-    width: 340px; max-height: 70vh; display: flex; flex-direction: column;
+    width: 360px; max-height: 76vh; display: flex; flex-direction: column;
     font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
     color: #111827; background: #fff; border: 1px solid #d1d5db; border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0,0,0,.18);
@@ -28,22 +41,39 @@
   header .who { color: #6b7280; font-size: 11px; }
   header button.x { margin-left: auto; border: 0; background: none; cursor: pointer;
     color: #6b7280; font-size: 16px; line-height: 1; padding: 2px 4px; }
+  .tally { display: flex; gap: 6px; padding: 8px 12px 0; flex-wrap: wrap; }
+  .chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px;
+    border: 1px solid transparent; }
+  .chip.ok { color: #065f46; background: #ecfdf5; border-color: #a7f3d0; }
+  .chip.you { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+  .chip.no { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
   .body { overflow: auto; padding: 10px 12px; }
   .status { color: #374151; }
   .status.warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a;
     border-radius: 6px; padding: 8px 10px; }
-  ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  .status.good { color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0;
+    border-radius: 6px; padding: 8px 10px; }
+  section { margin-top: 10px; }
+  section > button.head { display: flex; align-items: center; gap: 6px; width: 100%;
+    border: 0; background: none; cursor: pointer; font: inherit; font-weight: 650;
+    color: #374151; padding: 6px 0; text-align: left; }
+  section > button.head .n { color: #6b7280; font-weight: 500; }
+  section > button.head .caret { margin-left: auto; color: #9ca3af; font-size: 11px; }
+  ul { list-style: none; margin: 0; padding: 0; }
   li { padding: 7px 0; border-top: 1px solid #f3f4f6; }
-  li:first-child { border-top: 0; }
+  li.click { cursor: pointer; }
+  li.click:hover .lbl { text-decoration: underline; }
   .lbl { font-weight: 600; }
   .val { color: #065f46; word-break: break-word; }
   .why { color: #6b7280; }
   .kind { color: #9ca3af; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .hint { color: #6b7280; font-size: 11px; margin-top: 4px; }
   footer { display: flex; gap: 8px; align-items: center; padding: 10px 12px;
     border-top: 1px solid #e5e7eb; }
   button.go { border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer;
     font: inherit; font-weight: 600; background: #111827; color: #fff; }
   button.go[disabled] { background: #9ca3af; cursor: default; }
+  button.go.ready { background: #047857; }
   footer .count { margin-left: auto; color: #6b7280; font-size: 11px; }
   @media (prefers-color-scheme: dark) {
     .panel { color: #e5e7eb; background: #111827; border-color: #374151; }
@@ -51,10 +81,61 @@
     li { border-color: #1f2937; }
     .status { color: #d1d5db; }
     .status.warn { color: #fde68a; background: #27220f; border-color: #78350f; }
-    .why, .kind { color: #9ca3af; }
+    .status.good { color: #6ee7b7; background: #06231a; border-color: #065f46; }
+    .why, .kind, .hint { color: #9ca3af; }
     .val { color: #6ee7b7; }
+    section > button.head { color: #d1d5db; }
     button.go { background: #e5e7eb; color: #111827; }
+    button.go.ready { background: #34d399; color: #04231a; }
   }`;
+
+  /**
+   * Words a submit control uses, in the order we prefer them.
+   *
+   * Matched against visible text, never a selector, for the same reason the
+   * adapters match labels that way: selectors rot on every ATS redeploy and
+   * the words the applicant reads do not. "Save" and "Next" are deliberately
+   * absent, because a step control is not a submit control and marking one as
+   * the end of the application would be a lie.
+   */
+  const SUBMIT_WORDS = [
+    "submit application",
+    "submit my application",
+    "submit & continue",
+    "submit",
+    "send application",
+    "apply now",
+  ];
+
+  /** The form's own submit control, or null. Read-only: nothing is clicked. */
+  function findSubmitControl() {
+    const cands = [...document.querySelectorAll('button, input[type="submit"], [role="button"]')];
+    for (const word of SUBMIT_WORDS) {
+      for (const el of cands) {
+        const text = (el.innerText || el.value || el.getAttribute("aria-label") || "")
+          .trim()
+          .toLowerCase();
+        if (!text || text.length > 40) continue;
+        if (text === word || text.startsWith(word)) {
+          const box = el.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) return el;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Scroll a field or control into view and ring it, so the eye finds it. */
+  function reveal(el) {
+    if (!el || !el.scrollIntoView) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const prev = el.style.outline;
+    el.style.outline = "3px solid #f59e0b";
+    el.style.outlineOffset = "2px";
+    setTimeout(() => {
+      el.style.outline = prev;
+    }, 2200);
+  }
 
   function createOverlay({ adapterLabel, onScan, onApply, onClose }) {
     const host = document.createElement("div");
@@ -68,7 +149,8 @@
           <span class="who">${adapterLabel}</span>
           <button class="x" title="Close">&times;</button>
         </header>
-        <div class="body"><div class="status"></div><ul></ul></div>
+        <div class="tally"></div>
+        <div class="body"><div class="status"></div><div class="groups"></div></div>
         <footer>
           <button class="go"></button>
           <span class="count"></span>
@@ -77,7 +159,8 @@
     document.documentElement.appendChild(host);
 
     const statusEl = root.querySelector(".status");
-    const listEl = root.querySelector("ul");
+    const tallyEl = root.querySelector(".tally");
+    const groupsEl = root.querySelector(".groups");
     const goEl = root.querySelector("button.go");
     const countEl = root.querySelector(".count");
 
@@ -86,38 +169,111 @@
       onClose?.();
     });
 
-    function setStatus(text, warn = false) {
+    function setStatus(text, tone = "") {
       statusEl.textContent = text;
-      statusEl.className = warn ? "status warn" : "status";
+      // `true` kept working as "warn" so the single-tab path needs no change.
+      const cls = tone === true ? "warn" : tone;
+      statusEl.className = cls ? `status ${cls}` : "status";
     }
 
-    function setRows(rows) {
-      listEl.replaceChildren();
-      for (const row of rows) {
-        const li = document.createElement("li");
-        const lbl = document.createElement("div");
-        lbl.className = "lbl";
-        lbl.textContent = row.label;
-        li.appendChild(lbl);
+    function rowItem(row, { clickable }) {
+      const li = document.createElement("li");
+      if (clickable && row.field?.el) {
+        li.className = "click";
+        li.title = "Show me this field";
+        li.addEventListener("click", () => reveal(row.field.el));
+      }
 
-        const detail = document.createElement("div");
-        detail.className = row.value ? "val" : "why";
-        detail.textContent = row.value ? row.value : row.why;
-        li.appendChild(detail);
+      const lbl = document.createElement("div");
+      lbl.className = "lbl";
+      lbl.textContent = row.label;
+      li.appendChild(lbl);
 
-        if (row.kind) {
-          const kind = document.createElement("div");
-          kind.className = "kind";
-          kind.textContent = row.kind;
-          li.appendChild(kind);
-        }
-        listEl.appendChild(li);
+      const detail = document.createElement("div");
+      detail.className = row.value ? "val" : "why";
+      detail.textContent = row.value ? row.value : row.why;
+      li.appendChild(detail);
+
+      if (row.kind) {
+        const kind = document.createElement("div");
+        kind.className = "kind";
+        kind.textContent = row.kind;
+        li.appendChild(kind);
+      }
+      return li;
+    }
+
+    /** One collapsible group. `open` decides the initial state, not the style. */
+    function group(title, rows, { open, clickable }) {
+      if (!rows.length) return null;
+      const sec = document.createElement("section");
+      const head = document.createElement("button");
+      head.className = "head";
+      head.innerHTML = `<span>${title}</span><span class="n">${rows.length}</span>
+        <span class="caret"></span>`;
+      const ul = document.createElement("ul");
+      for (const row of rows) ul.appendChild(rowItem(row, { clickable }));
+
+      let shown = open;
+      const paint = () => {
+        ul.style.display = shown ? "" : "none";
+        head.querySelector(".caret").textContent = shown ? "hide" : "show";
+      };
+      head.addEventListener("click", () => {
+        shown = !shown;
+        paint();
+      });
+      paint();
+
+      sec.appendChild(head);
+      sec.appendChild(ul);
+      return sec;
+    }
+
+    /**
+     * Render the result split by what the applicant has to do about it.
+     *
+     * A row the bank marks private belongs in `needs you` even though the
+     * filler behaved correctly by skipping it. Putting it under `filled`
+     * because nothing went wrong is how a required field reaches a recruiter
+     * empty.
+     */
+    function setGroups({ filled = [], needsYou = [], notFilled = [] }) {
+      groupsEl.replaceChildren();
+      const secs = [
+        group("Needs you", needsYou, { open: true, clickable: true }),
+        group("Not filled", notFilled, { open: true, clickable: true }),
+        group("Filled", filled, { open: false, clickable: true }),
+      ].filter(Boolean);
+      for (const s of secs) groupsEl.appendChild(s);
+
+      tallyEl.replaceChildren();
+      const chips = [
+        ["ok", `${filled.length} filled`],
+        ["you", `${needsYou.length} need you`],
+        ["no", `${notFilled.length} not filled`],
+      ];
+      for (const [cls, text] of chips) {
+        const span = document.createElement("span");
+        span.className = `chip ${cls}`;
+        span.textContent = text;
+        tallyEl.appendChild(span);
       }
     }
 
-    function setAction(text, handler, { disabled = false } = {}) {
+    /** Flat list, for the plan shown before anything is typed. */
+    function setRows(rows) {
+      groupsEl.replaceChildren();
+      tallyEl.replaceChildren();
+      const ul = document.createElement("ul");
+      for (const row of rows) ul.appendChild(rowItem(row, { clickable: true }));
+      groupsEl.appendChild(ul);
+    }
+
+    function setAction(text, handler, { disabled = false, ready = false } = {}) {
       goEl.textContent = text;
       goEl.disabled = disabled;
+      goEl.className = ready ? "go ready" : "go";
       goEl.onclick = handler || null;
     }
 
@@ -125,11 +281,51 @@
       countEl.textContent = text;
     }
 
+    /**
+     * Offer to point at the form's own submit control.
+     *
+     * The button reveals and rings the real control. Pressing it does not send
+     * the application. The applicant then presses the control itself, which is
+     * the only thing that does.
+     */
+    function offerSubmit() {
+      const control = findSubmitControl();
+      if (!control) {
+        setStatus(
+          "Everything the bank could answer is in. No submit button found on this step, so " +
+            "move to the next step or submit it yourself.",
+          "good",
+        );
+        setAction("Scan again", onScan);
+        return false;
+      }
+      setStatus(
+        "Everything the bank could answer is in, and nothing is waiting on you. Read the " +
+          "form, then press its own submit button. This panel will not press it for you.",
+        "good",
+      );
+      setAction("Show me the submit button", () => reveal(control), { ready: true });
+      return true;
+    }
+
     setAction("Find fields", onScan);
     setStatus("Nothing typed yet. Find the fields first.");
 
-    return { host, setStatus, setRows, setAction, setCount, onApply };
+    return {
+      host,
+      setStatus,
+      setRows,
+      setGroups,
+      setAction,
+      setCount,
+      offerSubmit,
+      findSubmitControl,
+      reveal,
+      onApply,
+    };
   }
 
   ns.createOverlay = createOverlay;
+  ns.findSubmitControl = findSubmitControl;
+  ns.reveal = reveal;
 })();

@@ -47,6 +47,72 @@ What it will not do:
   you click the button, under `activeTab`. The extension declares no content
   scripts and no host permissions beyond your local API.
 
+## The apply queue
+
+One form at a time is the right shape when you are filling one form. For a list
+of screened postings it is the whole cost of the thing, so the extension also
+has a queue.
+
+Click the extension, then **Open the apply queue**. It opens in its own tab,
+because a popup closes the moment focus leaves it and the queue's job is to be
+watched while tabs fill beside it.
+
+- **Load from tracker** pulls everything waiting to be filled from
+  `GET /api/apply/queue`. Applications already prefilled are left out: those are
+  history, not leads. You can also paste posting URLs one per line.
+- **Start** opens tabs a few at a time, five by default, and injects the filler
+  into each. Tabs open in the background on purpose, because a tab stealing
+  focus every few seconds while five forms fill themselves is unusable.
+- Each row shows live state and a field count in the form `18 in / 3 you / 0 no`,
+  so a row that needs a human is obvious without opening it. **Open tab** focuses
+  one when you are ready to look at it.
+- **I submitted it** records that you pressed submit on the form yourself. That
+  is the only way a row reaches the submitted state.
+
+The limit on concurrency is not timidity. Every row is a real page running its
+own scripts, and some ATS dropdowns only answer a real gesture, so opening two
+hundred tabs would not produce two hundred applications. It would produce an
+unusable browser.
+
+The queue needs `tabs` permission and host permissions for the ATS domains it
+supports, which is why those appear in the manifest. They are listed one by one
+rather than as `<all_urls>`: a page outside that list still fills, through the
+popup's **Fill this application**, under `activeTab`, where your click is the
+grant.
+
+Nothing in the queue submits anything. The worker opens tabs and reads status,
+and there is no code path in it, or in the overlay, that clicks or synthesises a
+click on a submit control.
+
+### What needs you
+
+After a fill the overlay groups the result rather than listing it flat, because
+on a long Workday form a flat list of forty rows buries the only part that
+matters:
+
+- **Needs you**, expanded. A field the answer bank marks private, a question it
+  has never seen, a dropdown that wants a real gesture. Click a row to scroll to
+  that field and ring it.
+- **Not filled**, expanded, with the adapter's own reason.
+- **Filled**, collapsed behind a count.
+
+When nothing is left for you, the overlay offers **Show me the submit button**,
+which scrolls the form's own control into view and marks it. It does not press
+it.
+
+### Testing the queue
+
+The queue's rules live in `extension/queue-core.js`, which is plain data logic
+with nothing browser-shaped in it, loaded by the worker through `importScripts`
+and by the panel through a `<script>` tag. That is what makes it testable:
+
+```
+node --test "tests/extension/*.test.js"
+```
+
+No framework and no install step. The worker around it is `chrome.*` calls and
+event wiring, which is verified by using it rather than by mocking a browser.
+
 ## Filling without the extension
 
 The same adapters run from a Claude Code session, which is the route when you
