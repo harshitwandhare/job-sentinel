@@ -233,3 +233,28 @@ def test_the_generic_adapter_registers_last() -> None:
 def test_the_runner_is_a_singleton() -> None:
     # Two headed browsers working the same queue would apply twice.
     assert get_runner() is get_runner()
+
+
+# ── a form that already holds the answer ────────────────────────────────────
+
+
+def test_a_phone_without_the_country_code_is_the_same_number() -> None:
+    # Workable kept "945-396-5740" from a previous visit where the bank
+    # stores "+1 (945) 396-5740". Flagging that as a mismatch sends the
+    # applicant to re-enter a number that is already right.
+    assert _same_value("945-396-5740", "+1 (945) 396-5740") is True
+    assert _same_value("+1 (945) 396-5740", "945-396-5740") is True
+
+
+def test_a_different_number_is_still_a_mismatch() -> None:
+    assert _same_value("945-396-5741", "+1 (945) 396-5740") is False
+
+
+def test_short_numbers_are_not_matched_by_their_ending() -> None:
+    # Otherwise "40" would count as "5740".
+    assert _same_value("40", "5740") is False
+
+
+def test_a_shorter_word_is_not_matched_by_its_ending() -> None:
+    # The digit rule must not leak into text: "No" is not "Yes, no".
+    assert _same_value("no", "yes, no") is False

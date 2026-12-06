@@ -455,6 +455,20 @@ def _basics_fields(profile: Profile) -> list[AnswerField]:
             str(basics.location or ""),
             options=_location_wordings(str(basics.location or "")),
         ),
+        _field(
+            "headline",
+            ["headline", "professional headline", "tagline", "one line about you"],
+            str(basics.headline or ""),
+        ),
+        # The profile summary is the same paragraph the resume opens with, so
+        # a form asking for a summary gets the version already reviewed
+        # rather than something written on the spot.
+        _field(
+            "summary",
+            ["summary", "professional summary", "about you", "tell us about yourself", "bio"],
+            str(basics.summary or ""),
+            kind=FieldKind.TEXTAREA,
+        ),
     ]
     for link in basics.links or []:
         label = normalise(str(getattr(link, "label", "") or ""))

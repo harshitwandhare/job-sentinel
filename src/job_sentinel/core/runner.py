@@ -130,7 +130,16 @@ def _same_value(got: str, want: str) -> bool:
     """
     bare = "".join(c for c in got.lower() if c.isalnum())
     wanted = "".join(c for c in want.lower() if c.isalnum())
-    return bool(bare) and bare == wanted
+    if not bare:
+        return False
+    if bare == wanted:
+        return True
+    # A phone field that dropped the country code holds the same number.
+    # Digits only, and long enough that this cannot match a short answer by
+    # accident, so "No" never counts as "Yes, no".
+    if bare.isdigit() and wanted.isdigit() and min(len(bare), len(wanted)) >= 7:
+        return bare.endswith(wanted) or wanted.endswith(bare)
+    return False
 
 
 class TabState(StrEnum):
@@ -522,6 +531,24 @@ class ApplyRunner:
                 tab.filled.append({"label": label, "value": str(row.get("value") or "")})
                 continue
             reason = str(row.get("reason") or "not filled")
+            # The control already holds something. On a form the browser
+            # remembered, or a posting opened twice, that something is
+            # usually the answer we were about to type, and calling it a
+            # refusal makes a correct form look broken.
+            if "already filled" in reason:
+                kept = str(await page.evaluate(_TYPED_VALUE_JS, row.get("i", -1)) or "")
+                wants = entry.get("candidates", [])
+                if kept and any(_same_value(kept, w) for w in wants):
+                    tab.filled.append({"label": label, "value": kept})
+                else:
+                    tab.needs_you.append(
+                        {
+                            "label": label,
+                            "why": f"already holds {kept or 'something'}, not what we store",
+                        }
+                    )
+                continue
+
             # A control that wants a trusted gesture is exactly what this
             # runner can give it, unlike the extension. Two cases reach here:
             # an adapter that recognised a custom dropdown and said so, and a
@@ -576,7 +603,7 @@ class ApplyRunner:
 
             # Type the whole answer. Typing a prefix was how a location field
             # ended up holding "Richardson, Texas, U".
-            await self._clear(page)
+            await self._clear(page, index)
             await page.keyboard.type(want, delay=18)
             await page.wait_for_timeout(700)
 
@@ -587,17 +614,23 @@ class ApplyRunner:
             kept = str(await page.evaluate(_TYPED_VALUE_JS, index) or "")
             if kept and _same_value(kept, want):
                 return kept
-            await self._clear(page)
+            await self._clear(page, index)
 
         await page.keyboard.press("Escape")
         return None
 
     @staticmethod
-    async def _clear(page: Page) -> None:
-        """Empty the focused control, so nothing half-typed is left behind."""
-        await page.keyboard.press("Control+A")
-        await page.keyboard.press("Delete")
-        await page.wait_for_timeout(150)
+    async def _clear(page: Page, index: int) -> None:
+        """Empty one control, so nothing half-typed is left behind.
+
+        Scoped to the control on purpose. Pressing Control+A goes to
+        whatever has focus, and when a custom widget has moved focus off the
+        input that is the whole document: the page ends up selected end to
+        end, which is both alarming to look at and a Delete away from
+        something worse.
+        """
+        await page.evaluate(_CLEAR_JS, index)
+        await page.wait_for_timeout(120)
 
     @staticmethod
     async def _pick_option(page: Page, want: str) -> str | None:
@@ -635,7 +668,22 @@ class ApplyRunner:
             " : null; }"
         )
         if not slot:
-            tab.needs_you.append({"label": "Resume", "why": "no empty resume field on this page"})
+            # Every upload is taken. If one already holds this resume the
+            # application is in the state we wanted, not a failed one.
+            attached = await page.evaluate(_ATTACHED_RESUME_JS)
+            if attached and attached.get("name") == path.name:
+                tab.resume = path.name
+                tab.resume_reason = route.reason
+                tab.filled.append({"label": attached["label"], "value": path.name})
+            elif attached:
+                tab.needs_you.append(
+                    {
+                        "label": attached["label"],
+                        "why": f"already holds {attached['name']}, not the routed {path.name}",
+                    }
+                )
+            else:
+                tab.needs_you.append({"label": "Resume", "why": "no resume field on this page"})
             return
         try:
             if slot["id"]:
@@ -1025,21 +1073,30 @@ _NEXT_BUTTON_JS = """
 }
 """
 
+#: The resume already sitting in an upload field, if any.
+_ATTACHED_RESUME_JS = """
+() => {
+  const ns = window.__jsFill;
+  for (const u of ns.findUploads()) {
+    const file = u.input.files && u.input.files[0];
+    if (file) return { label: u.label, name: file.name };
+  }
+  return null;
+}
+"""
+
+#: Empty one control, by index into the last scan.
+#:
+#: Through the page's own value setter rather than the keyboard, so a widget
+#: that has moved focus elsewhere cannot turn a clear into a select-all over
+#: the whole document.
+_CLEAR_JS = "(i) => window.__jsFill.clearAt(i)"
+
 #: What a control holds now, by index into the last scan.
 #:
 #: Used after typing for real into a field that reverted a scripted value.
 #: Reading it back is the only way to tell the two apart.
-_TYPED_VALUE_JS = """
-(i) => {
-  const ns = window.__jsFill;
-  const found = ns.locate(i);
-  if (!found) return "";
-  const el = document.elementFromPoint(found.x, found.y);
-  const SEL = "input, textarea, select";
-  const control = el && (el.matches(SEL) ? el : el.querySelector(SEL));
-  return control && ns.hasValue(control) ? String(control.value || "") : "";
-}
-"""
+_TYPED_VALUE_JS = "(i) => window.__jsFill.valueAt(i)"
 
 #: Where the Apply button is, if the page is still showing the advert.
 #:
@@ -1086,13 +1143,7 @@ _ANSWERED_JS = """
   const scan = ns.labels();
   const done = [];
   for (const f of scan.fields || []) {
-    if (!wanted.has(f.label)) continue;
-    const found = ns.locate(f.i);
-    if (!found) continue;
-    const el = document.elementFromPoint(found.x, found.y);
-    const SEL = "input, textarea, select";
-    const control = el && (el.matches(SEL) ? el : el.querySelector(SEL));
-    if (control && ns.hasValue(control)) done.push(f.label);
+    if (wanted.has(f.label) && ns.valueAt(f.i)) done.push(f.label);
   }
   return done;
 }

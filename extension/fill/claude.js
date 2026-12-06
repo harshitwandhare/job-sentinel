@@ -148,5 +148,43 @@
     return { ...result, label: found.label };
   }
 
-  Object.assign(ns, { labels, apply, locate, openOptions, uploads, attachResume });
+  /**
+   * The value a scanned field holds right now.
+   *
+   * By index into the scan, not by looking at what is on screen at some
+   * coordinates. ``document.elementFromPoint`` returns whatever is nearest
+   * the viewer, which is the overlay whenever the overlay is in the way,
+   * and then every read comes back empty.
+   */
+  function valueAt(i) {
+    const field = scanned[i];
+    if (!field || !field.el) return "";
+    const el = field.el.matches?.("input, textarea, select")
+      ? field.el
+      : field.el.querySelector?.("input, textarea, select");
+    return el && ns.hasValue(el) ? String(el.value ?? "") : "";
+  }
+
+  /** Empty a scanned field, scoped to the control rather than the keyboard. */
+  function clearAt(i) {
+    const field = scanned[i];
+    if (!field || !field.el) return false;
+    const el = field.el.matches?.("input, textarea")
+      ? field.el
+      : field.el.querySelector?.("input, textarea");
+    if (!el) return false;
+    ns.setControlValue(el, "");
+    return true;
+  }
+
+  Object.assign(ns, {
+    labels,
+    apply,
+    locate,
+    openOptions,
+    uploads,
+    attachResume,
+    valueAt,
+    clearAt,
+  });
 })();
