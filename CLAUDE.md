@@ -14,6 +14,7 @@ authorship/quality contract (owner-authored commits, NO AI co-author trailers or
 .venv\Scripts\python.exe -m ruff check . ; .venv\Scripts\python.exe -m ruff format --check .
 .venv\Scripts\python.exe -m mypy src/              # strict mode
 cd web; npm run dev | build | typecheck            # no eslint configured
+node --test "tests/extension/*.test.js"            # apply-queue state machine
 ```
 
 CLI commands: `run` (scheduler+bot), `scrape` (one cycle, default --dry-run), `login`
@@ -149,6 +150,13 @@ Rules that cost real time to discover, all verified against live forms:
 - **The page must never read the answer bank.** API CORS allows local origins
   only; the session resolves labels from the shell and sends values in.
   `/fill/*` is the one exception, and it serves only the repo's own code.
+
+`extension/background.js` is the layer above one tab: it owns a queue of
+postings, opens a bounded number of tabs, injects `fill/queued.js` into each and
+collects what they report, and `extension/queue.html` is the panel over it. The
+rules it runs on live in `extension/queue-core.js` so they can be tested with
+`node --test` instead of a faked browser, and the panel loads the same file
+rather than keeping a second copy of the state names.
 
 `/apply-run` and `/fill-application` in `.claude/commands/` document the loop,
 and a plain-English request to find or apply to jobs should reach it too rather

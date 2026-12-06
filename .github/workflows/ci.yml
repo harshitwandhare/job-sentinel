@@ -102,6 +102,31 @@ jobs:
           DRY_RUN: "true"
 
   # ─────────────────────────────────────────────────────────────────────────
+  # Extension — the apply queue's state machine
+  # ─────────────────────────────────────────────────────────────────────────
+  extension:
+    name: Extension (node --test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: "22"
+
+      # No test framework and no install step: the queue's rules live in a
+      # plain module so they can be checked with what Node already ships.
+      - name: Run extension tests
+        run: node --test "tests/extension/*.test.js"
+
+      - name: Syntax-check the extension sources
+        run: |
+          for f in extension/*.js extension/fill/*.js extension/fill/adapters/*.js; do
+            node --check "$f"
+          done
+
+  # ─────────────────────────────────────────────────────────────────────────
   # Security — scan for secrets
   # ─────────────────────────────────────────────────────────────────────────
   security:
