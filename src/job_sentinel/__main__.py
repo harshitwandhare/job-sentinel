@@ -894,6 +894,85 @@ def apply_filled(app_id: str = typer.Argument(..., help="Application id")) -> No
     console.print(f"  [dim]job-sentinel apps stage {updated.id} applied[/]")
 
 
+@apply_app.command("receipts")
+def apply_receipts(
+    limit: int = typer.Option(10, "--limit", help="How many passes to show"),
+    failures: bool = typer.Option(
+        False, "--failures", help="Only passes that left something undone"
+    ),
+    url: str = typer.Option("", "--url", help="Show one posting's pass in full"),
+) -> None:
+    """What the filler actually did, per posting.
+
+    Read this before running a queue again. ``worst fields`` is the part that
+    pays for itself: a label that keeps refusing a value means an adapter or a
+    stored wording is wrong, not that the answer is missing.
+    """
+    from job_sentinel.core.receipts import Outcome, load_receipts, summarise
+
+    log = load_receipts()
+    if not log.receipts:
+        console.print("[yellow]No receipts yet.[/] They are written as the filler runs.")
+        return
+
+    if url:
+        one = log.find(url)
+        if one is None:
+            console.print(f"[red]No receipt for[/] {url}")
+            raise typer.Exit(1)
+        console.print(f"[cyan]{one.company or '?'}[/] — {one.title or one.url}")
+        console.print(f"  [dim]{one.at}  {one.ats}[/]")
+        console.print(
+            f"  resume: [green]{one.resume}[/] [dim]{one.resume_reason}[/]"
+            if one.resume
+            else "  resume: [red]none attached[/]"
+        )
+        colour = {
+            Outcome.FILLED: "green",
+            Outcome.NEEDS_YOU: "yellow",
+            Outcome.NOT_FILLED: "red",
+        }
+        for field in one.fields:
+            tail = field.value or field.reason
+            console.print(
+                f"  [{colour[field.outcome]}]{field.outcome.value:<11}[/] "
+                f"{field.label}" + (f" [dim]{tail}[/]" if tail else "")
+            )
+        return
+
+    totals = summarise(log.receipts)
+    console.print(
+        f"[bold]{totals['passes']} passes[/]  "
+        f"[green]{totals['filled']} filled[/]  "
+        f"[yellow]{totals['needs_you']} need you[/]  "
+        f"[red]{totals['not_filled']} refused[/]  "
+        f"{totals['with_resume']} with a resume  "
+        f"{totals['submitted']} submitted"
+    )
+
+    worst = log.worst_fields(limit=5)
+    if worst:
+        console.print("\n[bold]Fields the forms kept refusing[/]")
+        for label, count in worst:
+            console.print(f"  [red]{count}x[/] {label}")
+
+    rows = log.failures() if failures else log.receipts
+    if not rows:
+        console.print("\n[green]Nothing left undone.[/]")
+        return
+    console.print(f"\n[bold]{'Passes needing attention' if failures else 'Recent passes'}[/]")
+    for receipt in rows[:limit]:
+        counts = receipt.counts
+        flag = "[red]![/]" if receipt.needs_attention else "[green]ok[/]"
+        console.print(
+            f"  {flag} [cyan]{receipt.company or '?'}[/] — {receipt.title or receipt.url}"
+        )
+        console.print(
+            f"      [dim]{counts['filled']} filled, {counts['needs_you']} you, "
+            f"{counts['not_filled']} refused, resume: {receipt.resume or 'none'}[/]"
+        )
+
+
 @resume_app.command("import")
 def resume_import(
     pdf: Path = typer.Argument(..., exists=True, readable=True, help="Resume PDF to import"),  # noqa: B008
