@@ -121,3 +121,155 @@ def test_receipts_come_back_with_totals() -> None:
     out = json.loads(mcp_server.application_receipts(limit=1))
     assert "totals" in out
     assert "worst_fields" in out
+
+
+# ── driving the run through a stand-in runner ───────────────────────────────
+
+
+class FakeRunner:
+    """Records what the tools ask of the runner, and can be told to refuse."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, object]] = []
+        self.fail_with: Exception | None = None
+
+    def _hit(self, name: str, payload: object) -> dict[str, object]:
+        self.calls.append((name, payload))
+        if self.fail_with is not None:
+            raise self.fail_with
+        return {"ok": name}
+
+    async def start(self, postings: list[dict[str, str]], concurrency: int) -> dict[str, object]:
+        return self._hit("start", (postings, concurrency))
+
+    async def answer(self, label: str, value: str, kind: str, note: str) -> dict[str, object]:
+        return self._hit("answer", (label, value, kind, note))
+
+    async def rescan(self, tab: str) -> dict[str, object]:
+        return self._hit("rescan", tab)
+
+    async def skip(self, tab: str) -> dict[str, object]:
+        return self._hit("skip", tab)
+
+    async def stop(self) -> dict[str, object]:
+        return self._hit("stop", None)
+
+    def status(self) -> dict[str, object]:
+        return self._hit("status", None)
+
+
+@pytest.fixture
+def runner(monkeypatch: pytest.MonkeyPatch) -> FakeRunner:
+    fake = FakeRunner()
+    monkeypatch.setattr(mcp_server, "_runner", lambda: fake)
+    return fake
+
+
+def test_opening_urls_starts_one_tab_each_with_the_asked_concurrency(runner: FakeRunner) -> None:
+    import anyio
+
+    urls = ["https://job-boards.greenhouse.io/acme/jobs/1", "https://jobs.lever.co/acme/2"]
+    out = json.loads(anyio.run(lambda: mcp_server.open_postings(urls, tabs=2)))
+
+    assert out == {"ok": "start"}
+    (_, (postings, concurrency)) = runner.calls[0]
+    assert [p["url"] for p in postings] == urls
+    assert concurrency == 2
+
+
+def test_one_refused_url_stops_the_whole_batch(runner: FakeRunner) -> None:
+    import anyio
+
+    urls = ["https://jobs.lever.co/acme/2", "https://www.linkedin.com/jobs/view/1"]
+    out = json.loads(anyio.run(mcp_server.open_postings, urls))
+
+    assert out["urls"] == ["https://www.linkedin.com/jobs/view/1"]
+    assert runner.calls == []
+
+
+def test_a_runner_that_cannot_start_comes_back_as_an_error(runner: FakeRunner) -> None:
+    import anyio
+
+    runner.fail_with = RuntimeError("a run is already open")
+    out = json.loads(anyio.run(mcp_server.open_postings, ["https://jobs.lever.co/acme/2"]))
+
+    assert out == {"error": "a run is already open"}
+
+
+def test_an_empty_queue_is_reported_rather_than_started(
+    runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import anyio
+
+    monkeypatch.setattr(mcp_server, "queue_postings", lambda limit=25: json.dumps({"postings": []}))
+    out = json.loads(anyio.run(mcp_server.open_postings))
+
+    assert out == {"error": "nothing is queued"}
+    assert runner.calls == []
+
+
+def test_the_queue_feeds_a_run_when_no_urls_are_given(
+    runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import anyio
+
+    queued = [{"url": "https://jobs.lever.co/acme/2", "title": "SWE Intern", "company": "Acme"}]
+    seen: list[int] = []
+
+    def fake_queue(limit: int = 25) -> str:
+        seen.append(limit)
+        return json.dumps({"postings": queued})
+
+    monkeypatch.setattr(mcp_server, "queue_postings", fake_queue)
+    anyio.run(lambda: mcp_server.open_postings(limit=3, tabs=1))
+
+    assert seen == [3]
+    assert runner.calls[0][1] == (queued, 1)
+
+
+def test_an_answer_is_passed_through_with_its_kind_and_note(runner: FakeRunner) -> None:
+    import anyio
+
+    out = json.loads(
+        anyio.run(
+            lambda: mcp_server.answer_question(
+                "Preferred office", "", kind="text", note="depends on the posting"
+            )
+        )
+    )
+
+    assert out == {"ok": "answer"}
+    assert runner.calls == [("answer", ("Preferred office", "", "text", "depends on the posting"))]
+
+
+def test_answering_with_no_run_open_is_an_error_not_a_crash(runner: FakeRunner) -> None:
+    import anyio
+
+    runner.fail_with = RuntimeError("no run is open")
+    out = json.loads(anyio.run(lambda: mcp_server.answer_question("Anything", "x")))
+
+    assert out == {"error": "no run is open"}
+
+
+@pytest.mark.parametrize("tool", ["rescan_tab", "skip_tab"])
+def test_an_unknown_tab_is_an_error_not_a_crash(runner: FakeRunner, tool: str) -> None:
+    import anyio
+
+    runner.fail_with = LookupError("no such tab")
+    out = json.loads(anyio.run(getattr(mcp_server, tool), "t9"))
+
+    assert out == {"error": "no such tab"}
+
+
+def test_status_and_stop_read_straight_from_the_runner(runner: FakeRunner) -> None:
+    import anyio
+
+    assert json.loads(mcp_server.run_status()) == {"ok": "status"}
+    assert json.loads(anyio.run(mcp_server.stop_run)) == {"ok": "stop"}
+
+
+def test_resume_for_reports_the_route_and_why() -> None:
+    out = json.loads(mcp_server.resume_for("Machine Learning Intern", "pytorch models"))
+
+    # CI has no personal profile, so the file may legitimately be empty.
+    assert set(out) == {"file", "reason", "matched", "confident"}
