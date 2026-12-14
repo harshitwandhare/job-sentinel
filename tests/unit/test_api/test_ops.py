@@ -37,6 +37,52 @@ def _wait_until(predicate, timeout: float = 5.0) -> None:
     raise AssertionError("condition not met in time")
 
 
+# ── _load_settings() ─────────────────────────────────────────────────────────
+
+
+def test_load_settings_hides_the_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import job_sentinel.config.settings as settings_mod
+
+    def boom() -> None:
+        raise ValueError("PORTAL_PASSWORD=hunter2 is invalid")
+
+    monkeypatch.setattr(settings_mod, "get_settings", boom)
+    with pytest.raises(ops_mod.OpsConfigError) as excinfo:
+        ops_mod._load_settings()
+    # The client-facing message must not echo the underlying exception text.
+    assert "hunter2" not in str(excinfo.value)
+    assert ".env" in str(excinfo.value)
+    assert isinstance(excinfo.value.__cause__, ValueError)
+
+
+def test_load_settings_loads_the_custom_adapter(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    import job_sentinel.adapters.registry as registry_mod
+    import job_sentinel.config.settings as settings_mod
+
+    adapter_file = tmp_path / "mine.py"
+    fake = SimpleNamespace(custom_adapter_path=adapter_file)
+    loaded: list[object] = []
+    monkeypatch.setattr(settings_mod, "get_settings", lambda: fake)
+    monkeypatch.setattr(registry_mod, "load_custom_adapter", loaded.append)
+
+    assert ops_mod._load_settings() is fake
+    assert loaded == [adapter_file]
+
+
+def test_load_settings_skips_the_adapter_hook_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    import job_sentinel.adapters.registry as registry_mod
+    import job_sentinel.config.settings as settings_mod
+
+    fake = SimpleNamespace(custom_adapter_path=None)
+    monkeypatch.setattr(settings_mod, "get_settings", lambda: fake)
+
+    def unexpected(_path: object) -> None:
+        raise AssertionError("no custom adapter is configured")
+
+    monkeypatch.setattr(registry_mod, "load_custom_adapter", unexpected)
+    assert ops_mod._load_settings() is fake
+
+
 # ── status() ─────────────────────────────────────────────────────────────────
 
 
