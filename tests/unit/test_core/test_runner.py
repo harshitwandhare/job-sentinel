@@ -335,3 +335,101 @@ def test_one_usable_candidate_is_enough() -> None:
 def test_nothing_at_all_does_not_fit() -> None:
     assert _fits_a_choice([]) is False
     assert _fits_a_choice(["", "   "]) is False
+
+
+# ── what the runner writes to disk ──────────────────────────────────────────
+
+
+def test_a_new_answer_lands_in_the_bank_under_its_wording(runner: ApplyRunner) -> None:
+    from job_sentinel.profile import load_answers
+
+    runner._remember("Desired salary", "120000", "text")
+    bank = load_answers(runner._answers_path)
+    stored = next(f for f in bank.fields if f.id == "desired_salary")
+    assert stored.value == "120000"
+    assert "desired salary" in stored.match
+
+
+def test_answering_again_updates_the_field_instead_of_duplicating_it(
+    runner: ApplyRunner,
+) -> None:
+    from job_sentinel.profile import load_answers
+
+    runner._remember("Desired salary", "120000", "text")
+    runner._remember("Desired salary", "130000", "text")
+    ids = [f.id for f in load_answers(runner._answers_path).fields]
+    assert ids.count("desired_salary") == 1
+    bank = load_answers(runner._answers_path)
+    assert next(f for f in bank.fields if f.id == "desired_salary").value == "130000"
+
+
+def test_a_blank_answer_is_kept_as_the_applicants_own(runner: ApplyRunner) -> None:
+    # Leaving a question empty on purpose has to be remembered, or the filler
+    # reads it as a stored answer it failed to apply.
+    from job_sentinel.profile import load_answers
+
+    runner._remember("Gender", "  ", "text")
+    bank = load_answers(runner._answers_path)
+    stored = next(f for f in bank.fields if f.id == "gender")
+    assert stored.value is None
+    assert "gender" in bank.private
+
+
+def test_giving_a_value_to_a_private_field_takes_it_off_the_private_list(
+    runner: ApplyRunner,
+) -> None:
+    from job_sentinel.profile import load_answers
+
+    runner._remember("Gender", "", "text")
+    runner._remember("Gender", "Female", "text")
+    bank = load_answers(runner._answers_path)
+    assert "gender" not in bank.private
+    assert next(f for f in bank.fields if f.id == "gender").value == "Female"
+
+
+def test_an_unknown_control_kind_falls_back_to_text(runner: ApplyRunner) -> None:
+    from job_sentinel.profile import FieldKind, load_answers
+
+    runner._remember("Favourite colour", "green", "no-such-kind")
+    bank = load_answers(runner._answers_path)
+    assert next(f for f in bank.fields if f.id == "favourite_colour").kind == FieldKind.TEXT
+
+
+def test_unanswered_questions_are_recorded_as_gaps(runner: ApplyRunner) -> None:
+    from job_sentinel.profile import load_gaps
+
+    blocked = tab(
+        adapter="greenhouse",
+        questions=[Question(label="Why do you want to work here?", kind="textarea")],
+    )
+    runner._record_gaps(blocked)
+    log = load_gaps(runner._gaps_path)
+    gap = log.find("Why do you want to work here?")
+    assert gap is not None
+
+
+def test_a_tab_with_no_questions_leaves_no_gap_file(runner: ApplyRunner) -> None:
+    runner._record_gaps(tab())
+    assert not runner._gaps_path.exists()
+
+
+def test_a_receipt_lists_each_field_with_its_outcome(runner: ApplyRunner) -> None:
+    from job_sentinel.core.receipts import load_receipts
+
+    done = tab(
+        adapter="lever",
+        company="Acme",
+        filled=[{"label": "Email", "value": "a@b.test"}],
+        needs_you=[{"label": "Cover letter", "why": "no stored answer"}],
+        not_filled=[{"label": "Phone", "why": "the box rejected it"}],
+    )
+    runner._write_receipt(done)
+    receipt = load_receipts(runner._receipts_path).find(done.url)
+    assert receipt is not None
+    outcomes = {f.label: f.outcome for f in receipt.fields}
+    assert outcomes == {"Email": "filled", "Cover letter": "needs_you", "Phone": "not_filled"}
+
+
+def test_marking_an_unknown_url_submitted_writes_nothing(runner: ApplyRunner) -> None:
+    runner._mark_submitted(tab())
+    assert not runner._receipts_path.exists()
