@@ -300,6 +300,8 @@ class ApplyRunner:
         self._pages: dict[str, Page] = {}
         self._pending: list[dict[str, str]] = []
         self.concurrency = DEFAULT_CONCURRENCY
+        # Held so the event loop cannot drop a refill that is still running.
+        self._refills: set[asyncio.Task[None]] = set()
 
     # ── lifecycle ─────────────────────────────────────────────────────────
 
@@ -441,6 +443,10 @@ class ApplyRunner:
                 tab.state = TabState.FAILED
                 tab.note = str(exc)
                 logger.warning("Apply runner: could not open {} | {}", tab.url, exc)
+
+    async def _refill(self) -> None:
+        async with self._lock:
+            await self._pump()
 
     async def _open(self, tab: Tab) -> None:
         context = await self._ensure_browser()
@@ -963,6 +969,11 @@ class ApplyRunner:
         tab.note = f"you submitted this one ({found})"
         self._mark_submitted(tab)
         logger.info("Apply runner: submitted by hand | {}", tab.url)
+        # The slot is free now. Refilled in the background so the overlay gets
+        # its answer without waiting for the next form to load and fill.
+        refill = asyncio.create_task(self._refill())
+        self._refills.add(refill)
+        refill.add_done_callback(self._refills.discard)
         return {"ok": True, "button": found, "url": tab.url}
 
     async def next_step(self, tab_id: str) -> dict[str, Any]:

@@ -13,6 +13,8 @@ than an empty box, because the application goes out looking complete.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from job_sentinel.core.runner import (
@@ -433,3 +435,43 @@ def test_a_receipt_lists_each_field_with_its_outcome(runner: ApplyRunner) -> Non
 def test_marking_an_unknown_url_submitted_writes_nothing(runner: ApplyRunner) -> None:
     runner._mark_submitted(tab())
     assert not runner._receipts_path.exists()
+
+
+# ── the queue after a submit ────────────────────────────────────────────────
+
+
+class _SubmittablePage:
+    """Just enough of a page for one trusted click on a submit button."""
+
+    def __init__(self) -> None:
+        self.mouse = self
+
+    async def evaluate(self, script: str, *_args: object) -> object:
+        return "Submit" if "scrollIntoView" in script else {"x": 1, "y": 1}
+
+    async def click(self, _x: int, _y: int) -> None:
+        return None
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        return None
+
+
+async def test_submitting_opens_the_next_queued_posting(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+
+    async def fake_open(tab: Tab) -> None:
+        opened.append(tab.url)
+
+    monkeypatch.setattr(runner, "_open", fake_open)
+    runner.concurrency = 1
+    runner.tabs = {"a1": tab(state=TabState.FILLED)}
+    runner._pages = {"a1": _SubmittablePage()}  # type: ignore[dict-item]
+    runner._pending = [{"url": "https://jobs.example.test/2"}]
+
+    assert (await runner.submit("a1"))["ok"] is True
+    await asyncio.gather(*runner._refills)
+
+    assert opened == ["https://jobs.example.test/2"]
+    assert runner.status()["waiting"] == 0
