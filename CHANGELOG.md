@@ -14,6 +14,12 @@ Versions follow [Semantic Versioning](https://semver.org):
 
 ## [Unreleased]
 
+### Fixed
+
+- Submitting an application now opens the next queued posting. The slot was
+  freed but nothing refilled it, so a queue longer than the tab limit stalled
+  until a tab was skipped or another run was started.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added
