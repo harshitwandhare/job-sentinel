@@ -241,6 +241,21 @@ class LLMSettings(BaseSettings):
         return info.base_url if info else ""
 
 
+#: Sources on by default: every one that needs no API key and no login.
+#: Simplify and the company ATS boards are where the internships actually
+#: are. The old default was five remote-job aggregators, two of which now
+#: answer 403, so a plain `apply find` returned nothing at all.
+DEFAULT_SOURCES: tuple[str, ...] = (
+    "simplify",
+    "company_board",
+    "ycombinator",
+    "remoteok",
+    "arbeitnow",
+    "himalayas",
+    "jobicy",
+)
+
+
 class JobSourceSettings(BaseSettings):
     """
     Pluggable job-source layer configuration.
@@ -253,7 +268,7 @@ class JobSourceSettings(BaseSettings):
 
     # NoDecode so pydantic-settings doesn't try JSON-decode a CSV value first
     enabled_sources: Annotated[list[str], NoDecode] = Field(
-        default=["remoteok", "themuse", "arbeitnow", "himalayas", "wellfound"],
+        default=list(DEFAULT_SOURCES),
         description="Comma-separated list of enabled job source IDs",
         validation_alias="JOB_SOURCES_ENABLED",
     )
@@ -263,12 +278,12 @@ class JobSourceSettings(BaseSettings):
     def _parse_sources_csv(cls, v: object) -> list[str]:
         """Accept 'a,b,c' string OR a real list from the environment."""
         if v is None or v == "":
-            return ["remoteok", "themuse", "arbeitnow", "himalayas", "wellfound"]
+            return list(DEFAULT_SOURCES)
         if isinstance(v, str):
             return [s.strip() for s in v.split(",") if s.strip()]
         if isinstance(v, Iterable):
             return [str(item) for item in v]
-        return ["remoteok", "themuse", "arbeitnow", "himalayas", "wellfound"]
+        return list(DEFAULT_SOURCES)
 
     # ── Adzuna (free key — https://developer.adzuna.com) ─────────────────────
     adzuna_app_id: str = Field(

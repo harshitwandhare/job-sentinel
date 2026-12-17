@@ -32,6 +32,7 @@ from loguru import logger
 
 from job_sentinel.core.eligibility import Status, Verdict, screen_url
 from job_sentinel.core.models import Application, ApplicationStage
+from job_sentinel.core.relevance import RelevanceVerdict, is_relevant
 from job_sentinel.sources.registry import build_enabled_sources
 from job_sentinel.sources.search import aggregate_search
 
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "FILLED_AT",
+    "OffTopic",
     "RunReport",
     "Screened",
     "find_jobs",
@@ -52,6 +54,7 @@ __all__ = [
     "queue_jobs",
     "run_find",
     "screen_jobs",
+    "split_off_topic",
 ]
 
 #: Stamped on an application once a form has been prefilled for it.
@@ -64,6 +67,45 @@ FILLED_AT = "filled_at"
 #: on purpose: boards rate-limit, and NVIDIA's Workday starts returning 403
 #: after a burst of reads from one address.
 _SCREEN_WORKERS = 4
+
+
+@dataclass
+class OffTopic:
+    """A posting dropped on its listing row, before any network call.
+
+    Kept rather than discarded for the same reason a blocked posting is kept:
+    a wrong gate has to be visible. ``verdict.reason`` says which gate fired
+    and ``verdict.evidence`` quotes the words that fired it.
+    """
+
+    posting: JobPosting
+    verdict: RelevanceVerdict
+
+    @property
+    def summary(self) -> str:
+        """One line naming the gate and what it matched."""
+        return f"{self.verdict.reason} ({self.verdict.evidence})"
+
+
+def split_off_topic(postings: list[JobPosting]) -> tuple[list[JobPosting], list[OffTopic]]:
+    """Split *postings* into the ones worth reading and the ones that are not.
+
+    This runs before :func:`screen_jobs`, which costs one HTTP request per
+    posting. Judging the listing row first is what keeps a 1,400-row feed from
+    becoming 1,400 requests, and it is the only place discipline and country
+    are considered at all: ``eligibility`` reads what a posting excludes, and
+    an optical engineering role excludes nobody.
+    """
+    keep: list[JobPosting] = []
+    dropped: list[OffTopic] = []
+    for posting in postings:
+        location = posting.location or ""
+        verdict = is_relevant(posting.title, locations=[location] if location else [])
+        if verdict:
+            keep.append(posting)
+        else:
+            dropped.append(OffTopic(posting, verdict))
+    return keep, dropped
 
 
 @dataclass
@@ -89,6 +131,7 @@ class RunReport:
 
     found: int = 0
     screened: int = 0
+    off_topic: list[OffTopic] = field(default_factory=list)
     blocked: list[Screened] = field(default_factory=list)
     duplicates: int = 0
     queued: list[Application] = field(default_factory=list)
@@ -99,9 +142,9 @@ class RunReport:
     def summary(self) -> str:
         """One line for a CLI row or a chat reply."""
         return (
-            f"{self.found} found, {self.screened} screened, "
-            f"{len(self.blocked)} blocked, {self.duplicates} already tracked, "
-            f"{len(self.queued)} queued"
+            f"{self.found} found, {len(self.off_topic)} off-topic, "
+            f"{self.screened} screened, {len(self.blocked)} blocked, "
+            f"{self.duplicates} already tracked, {len(self.queued)} queued"
         )
 
 
@@ -195,6 +238,10 @@ def run_find(
     postings, errors, counts = find_jobs(query, settings, sources)
     logger.info("apply run: {} postings from {} sources", len(postings), len(counts))
 
+    postings, off_topic = split_off_topic(postings)
+    if off_topic:
+        logger.info("apply run: {} dropped as off-topic before screening", len(off_topic))
+
     if screen:
         results = screen_jobs(postings, timeout=timeout)
     else:
@@ -205,8 +252,9 @@ def run_find(
     queued, duplicates = queue_jobs(eligible, repo)
 
     return RunReport(
-        found=len(postings),
+        found=len(postings) + len(off_topic),
         screened=len(results) if screen else 0,
+        off_topic=off_topic,
         blocked=blocked,
         duplicates=duplicates,
         queued=queued,
