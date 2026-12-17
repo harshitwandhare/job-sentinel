@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import uuid
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -220,6 +221,13 @@ class JobSource(ABC):
             source_adapter=self.SOURCE_ID,
             raw_data=raw,
         )
+
+    @staticmethod
+    def _date_from_epoch(value: object) -> str:
+        """Turn a Unix timestamp into YYYY-MM-DD, or "" when there is none."""
+        if not isinstance(value, int | float) or value <= 0:
+            return ""
+        return datetime.fromtimestamp(value, tz=UTC).date().isoformat()
 
     # ── httpx factory ─────────────────────────────────────────────────────────
 

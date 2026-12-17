@@ -41,6 +41,7 @@ def test_arbeitnow_parses_job() -> None:
     assert job.posting_id == "arbeitnow:python-dev-acme"
     assert job.title == "Python Developer"
     assert job.employer == "Acme EU"
+    assert job.posted_date == "2024-06-01"
     assert job.raw_data.get("is_remote") is True
     assert job.raw_data.get("visa_sponsorship") is False
 
