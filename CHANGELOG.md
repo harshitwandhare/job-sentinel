@@ -19,6 +19,11 @@ Versions follow [Semantic Versioning](https://semver.org):
 - Submitting an application now opens the next queued posting. The slot was
   freed but nothing refilled it, so a queue longer than the tab limit stalled
   until a tab was skipped or another run was started.
+- Himalayas results have their company, posting date, salary, job type,
+  countries and a stable ID again. The source was reading field names the API
+  does not send.
+- Arbeitnow posting dates are dates instead of raw Unix timestamps, so they
+  sort correctly against other sources.
 
 ## [1.6.0] - 2026-12-05
 

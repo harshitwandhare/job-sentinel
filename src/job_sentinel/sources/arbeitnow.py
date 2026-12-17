@@ -68,7 +68,7 @@ class ArbeitnowSource(JobSource):
                 employer=item.get("company_name", ""),
                 location=item.get("location", ""),
                 job_type=", ".join(item.get("job_types") or []),
-                posted_date=str(item.get("created_at", "")),
+                posted_date=self._date_from_epoch(item.get("created_at")),
                 apply_url=item.get("url", ""),
                 description_snippet=item.get("description", ""),
                 is_remote=bool(item.get("remote", False)),

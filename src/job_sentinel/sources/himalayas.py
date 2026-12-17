@@ -51,28 +51,28 @@ class HimalayasSource(JobSource):
 
         for item in jobs_raw:
             # Build salary text from whatever fields exist
-            salary_parts: list[str] = []
-            sal_min = item.get("salaryMin") or item.get("salary_min")
-            sal_max = item.get("salaryMax") or item.get("salary_max")
-            currency = item.get("currency") or item.get("salaryCurrency") or ""
+            salary_text = ""
+            sal_min = item.get("minSalary")
+            sal_max = item.get("maxSalary")
             if sal_min or sal_max:
                 lo = f"{sal_min:,}" if sal_min else "?"
                 hi = f"{sal_max:,}" if sal_max else "?"
-                salary_parts.append(f"{currency} {lo}–{hi}".strip())
-            salary_text = " ".join(salary_parts)
+                salary_text = f"{item.get('currency') or ''} {lo}–{hi}".strip()
 
-            company = item.get("company") or {}
-            employer = company.get("name", "") if isinstance(company, dict) else str(company)
+            # The guid is the job's own URL. Job slugs repeat between
+            # companies, so keep the company slug in the ID.
+            guid = item.get("guid") or ""
+            native_id = guid.partition("/companies/")[2].replace("/jobs/", ":")
 
             posting = self._posting(
-                native_id=str(item.get("id", "") or item.get("slug", "")),
+                native_id=native_id,
                 title=item.get("title", ""),
-                employer=employer,
-                location="Worldwide",
-                job_type=item.get("jobType", "") or "",
-                posted_date=item.get("createdAt", "") or "",
-                apply_url=item.get("applicationLink", "") or item.get("url", ""),
-                description_snippet=item.get("description", "") or "",
+                employer=item.get("companyName", ""),
+                location=", ".join(item.get("locationRestrictions") or []) or "Worldwide",
+                job_type=item.get("employmentType", "") or "",
+                posted_date=self._date_from_epoch(item.get("pubDate")),
+                apply_url=item.get("applicationLink", "") or guid,
+                description_snippet=(item.get("excerpt") or item.get("description") or "")[:350],
                 salary_text=salary_text,
                 is_remote=True,
             )

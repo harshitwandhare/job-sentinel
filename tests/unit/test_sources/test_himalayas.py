@@ -11,15 +11,16 @@ from job_sentinel.sources.himalayas import HimalayasSource
 _SAMPLE = {
     "jobs": [
         {
-            "id": "him-001",
+            "guid": "https://himalayas.app/companies/remote-startup/jobs/backend-engineer",
             "title": "Backend Engineer",
-            "company": {"name": "Remote Startup"},
-            "jobType": "full_time",
-            "createdAt": "2026-06-10",
-            "applicationLink": "https://himalayas.app/jobs/him-001/apply",
-            "description": "Build scalable backends.",
-            "salaryMin": 90000,
-            "salaryMax": 130000,
+            "companyName": "Remote Startup",
+            "employmentType": "Full Time",
+            "pubDate": 1717200000,
+            "locationRestrictions": ["Canada", "United States"],
+            "applicationLink": "https://himalayas.app/companies/remote-startup/jobs/backend-engineer",
+            "excerpt": "Build scalable backends.",
+            "minSalary": 90000,
+            "maxSalary": 130000,
             "currency": "USD",
         }
     ]
@@ -37,16 +38,19 @@ def test_himalayas_parses_job() -> None:
 
     assert len(results) == 1
     job = results[0]
-    assert job.posting_id == "himalayas:him-001"
+    assert job.posting_id == "himalayas:remote-startup:backend-engineer"
     assert job.title == "Backend Engineer"
     assert job.employer == "Remote Startup"
     assert job.raw_data.get("is_remote") is True
     assert "90,000" in job.raw_data.get("salary_text", "")
+    assert job.posted_date == "2024-06-01"
+    assert job.location == "Canada, United States"
+    assert job.job_type == "Full Time"
 
 
 @respx.mock
 def test_himalayas_missing_fields_handled() -> None:
-    minimal = {"jobs": [{"id": "x1", "title": "Dev"}]}
+    minimal = {"jobs": [{"title": "Dev"}]}
     respx.get("https://himalayas.app/jobs/api/search").mock(
         return_value=httpx.Response(200, json=minimal)
     )
@@ -55,6 +59,8 @@ def test_himalayas_missing_fields_handled() -> None:
     results = source.search(JobQuery())
     assert len(results) == 1
     assert results[0].employer == ""
+    assert results[0].posted_date == ""
+    assert results[0].location == "Worldwide"
 
 
 @respx.mock
@@ -82,7 +88,7 @@ def test_himalayas_sends_query_params() -> None:
 
 @respx.mock
 def test_himalayas_limit_respected() -> None:
-    many = [{"id": f"h{i}", "title": f"Role {i}", "company": {"name": "Co"}} for i in range(15)]
+    many = [{"title": f"Role {i}", "companyName": "Co"} for i in range(15)]
     respx.get("https://himalayas.app/jobs/api/search").mock(
         return_value=httpx.Response(200, json={"jobs": many})
     )
