@@ -149,3 +149,52 @@ def test_an_empty_title_is_kept() -> None:
 def test_verdict_is_truthy_only_when_relevant() -> None:
     assert is_relevant("Software Engineer Intern")
     assert not is_relevant("GIS Real Estate Intern")
+
+
+class TestEmployerGate:
+    """Rows a good title cannot rescue, all from the 2026-12-17 live run."""
+
+    def test_drops_a_defense_prime_however_good_the_title(self) -> None:
+        verdict = is_relevant(
+            "Networking and Machine Learning Research Intern",
+            employer="RTX",
+            locations=["Cambridge, MA"],
+        )
+        assert not verdict
+        assert verdict.reason == "defense employer, needs a US clearance"
+        assert verdict.evidence == "RTX"
+
+    def test_drops_a_defense_prime_with_a_priority_title(self) -> None:
+        assert not is_relevant("Forward Deployed Engineer Intern", employer="Anduril")
+
+    def test_does_not_match_a_defense_name_inside_a_longer_word(self) -> None:
+        assert is_relevant("Software Engineer Intern", employer="Navalny Labs")
+
+    def test_keeps_an_ordinary_employer(self) -> None:
+        assert is_relevant("Software Engineer Intern", employer="SPS Commerce")
+
+    def test_employer_is_optional(self) -> None:
+        assert is_relevant("Software Engineer Intern")
+
+
+class TestLanguageGate:
+    def test_drops_a_role_that_requires_french(self) -> None:
+        verdict = is_relevant("Enterprise Solutions Engineer, Channel - French")
+        assert not verdict
+        assert verdict.reason == "the role requires another language"
+
+    def test_keeps_a_place_name_that_reads_as_a_language(self) -> None:
+        assert is_relevant("Software Engineer Intern", locations=["Austin, TX"])
+
+
+class TestHardwareTitles:
+    """Titles the first version of the discipline gate let through."""
+
+    def test_drops_a_servo_engineer(self) -> None:
+        assert not is_relevant("Servo Engineer Intern", employer="Toshiba")
+
+    def test_drops_a_test_engineer(self) -> None:
+        assert not is_relevant("Test Engineer Intern", employer="Some Startup")
+
+    def test_keeps_a_software_test_automation_role(self) -> None:
+        assert is_relevant("Software Engineer Intern, Test Automation")

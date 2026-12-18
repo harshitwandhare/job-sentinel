@@ -17,6 +17,14 @@ Three gates, in the order they are cheapest to decide:
   boards return in bulk for an "engineer" query.
 * **country** — every listed location is outside the US, which an F-1 student
   on CPT cannot take.
+* **employer** — a defense prime, which needs a clearance no F-1 student can
+  hold. This one is judged on the employer rather than the title, because
+  "Networking and Machine Learning Research Intern" at RTX reads as a perfect
+  match and is a permanent no.
+* **language** — the title demands a language the user does not speak.
+
+The employer and language gates run before everything else, priority titles
+included. A clearance requirement is not something a good title rescues.
 
 ``PRIORITY_TITLES`` runs before the discipline gate because the two overlap.
 "Forward Deployed Engineer Intern (HR Technology)" is a real posting and one of
@@ -30,6 +38,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 __all__ = [
+    "DEFENSE_EMPLOYERS",
     "Relevance",
     "RelevanceVerdict",
     "is_relevant",
@@ -147,6 +156,80 @@ _US_HINT = re.compile(
 )
 
 
+# ── Employer ──────────────────────────────────────────────────────────────────
+
+#: Employers whose internships sit behind a US clearance or ITAR. Ported from
+#: the scan tooling, which had carried this list for months while the pipeline
+#: had no employer gate at all: RTX queued on 2026-12-17 because its Workday
+#: answered 429, so the posting body was never read and nothing else looked at
+#: the name on the row.
+DEFENSE_EMPLOYERS: tuple[str, ...] = (
+    "RTX",
+    "Raytheon",
+    "Northrop",
+    "Lockheed",
+    "General Dynamics",
+    "ManTech",
+    "Draper",
+    "Johns Hopkins",
+    "Shield AI",
+    "Anduril",
+    "Skydio",
+    "Sierra Space",
+    "Leidos",
+    "BAE",
+    "L3Harris",
+    "Booz Allen",
+    "MITRE",
+    "Sandia",
+    "Los Alamos",
+    "Battelle",
+    "Space Dynamics",
+    "Aerospace Corp",
+    "Parsons",
+    "SAIC",
+    "Peraton",
+    "CACI",
+    "Applied Research",
+    "Naval",
+    "Air Force",
+    "Blue Origin",
+    "Apex",
+    "First Resonance",
+    "Muon",
+    "REGENT",
+    "Stratolaunch",
+    "Neros",
+    "Firefly",
+    "Kratos",
+    "AeroVironment",
+    "Epirus",
+    "Extant Aerospace",
+    "Sierra Nevada",
+    "Vectrus",
+    "Amentum",
+    "Huntington Ingalls",
+)
+
+_DEFENSE = re.compile(
+    r"(?<![A-Za-z])(?:" + "|".join(re.escape(e) for e in DEFENSE_EMPLOYERS) + r")(?![A-Za-z])",
+    re.I,
+)
+
+
+# ── Language ──────────────────────────────────────────────────────────────────
+
+#: A title naming a language the user does not speak. NinjaOne posts
+#: "Enterprise Solutions Engineer, Channel - French", which clears the priority
+#: gate on "Solutions Engineer" and is still unapplicable.
+REQUIRED_LANGUAGE = re.compile(
+    r"\b(?:French|German|Japanese|Korean|Mandarin|Cantonese|Portuguese|Italian|"
+    r"Dutch|Arabic|Hebrew|Polish|Turkish|Russian|Thai|Vietnamese|"
+    r"Spanish[- ]speaking)\b(?!\s*(?:Guiana|Polynesia))",
+    re.I,
+)
+
+
 # ── Discipline ────────────────────────────────────────────────────────────────
 
 OFF_DISCIPLINE = re.compile(
@@ -158,7 +241,9 @@ OFF_DISCIPLINE = re.compile(
     r"Drug|Genomic|Molecule|Pathology|Biologics|Veterinar|Consulting Intern|"
     r"Business Analyst|Economist|\bPolicy\b|Sustainab|Flood|Facilit|"
     r"Warehouse|Logistics|Procurement|Tax Intern|Treasury|Geothermal|"
-    r"Failure Analysis|Metrology|Product Test|Validation Engineer",
+    r"Failure Analysis|Metrology|Product Test|Validation Engineer|"
+    r"\bServo\b|Test Engineer|Quality Engineer|Process Engineer|"
+    r"Packaging|Structural|Propulsion|Avionics|Flight Test|Aerodynam",
     re.I,
 )
 
@@ -213,6 +298,7 @@ def _all_locations_foreign(locations: list[str]) -> str:
 def is_relevant(
     title: str,
     *,
+    employer: str = "",
     locations: list[str] | None = None,
 ) -> RelevanceVerdict:
     """Decide whether *title* is worth reading the full posting for.
@@ -221,8 +307,21 @@ def is_relevant(
     :func:`job_sentinel.core.eligibility.screen_url`.
     """
     name = (title or "").strip()
+
+    # Before anything else, including priority titles: a clearance requirement
+    # is not rescued by a good title.
+    if hit := _DEFENSE.search((employer or "").strip()):
+        return RelevanceVerdict(
+            Relevance.OFF_TOPIC, "defense employer, needs a US clearance", hit.group(0)
+        )
+
     if not name:
         return RelevanceVerdict(Relevance.RELEVANT)
+
+    if hit := REQUIRED_LANGUAGE.search(name):
+        return RelevanceVerdict(
+            Relevance.OFF_TOPIC, "the role requires another language", hit.group(0)
+        )
 
     priority = bool(PRIORITY_TITLE.search(name))
 

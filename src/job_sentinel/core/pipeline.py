@@ -100,7 +100,11 @@ def split_off_topic(postings: list[JobPosting]) -> tuple[list[JobPosting], list[
     dropped: list[OffTopic] = []
     for posting in postings:
         location = posting.location or ""
-        verdict = is_relevant(posting.title, locations=[location] if location else [])
+        verdict = is_relevant(
+            posting.title,
+            employer=posting.employer or "",
+            locations=[location] if location else [],
+        )
         if verdict:
             keep.append(posting)
         else:
