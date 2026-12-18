@@ -27,7 +27,9 @@ from job_sentinel.core.runner import (
     _fits_a_choice,
     _same_value,
     clamp_concurrency,
+    form_fields,
     get_runner,
+    has_application_form,
     is_aggregator,
     is_refused,
 )
@@ -119,12 +121,14 @@ def test_a_blocked_tab_keeps_its_slot(runner: ApplyRunner) -> None:
     # would quietly abandon it.
     runner.concurrency = 2
     runner.tabs = {"a": tab(id="a", state=TabState.BLOCKED)}
+    runner._pages = {"a": object()}  # type: ignore[dict-item]
     assert runner._free_slots() == 1
 
 
 def test_slots_never_go_negative(runner: ApplyRunner) -> None:
     runner.concurrency = 1
     runner.tabs = {str(i): tab(id=str(i), state=TabState.FILLED) for i in range(5)}
+    runner._pages = dict.fromkeys(runner.tabs, object())  # type: ignore[arg-type]
     assert runner._free_slots() == 0
 
 
@@ -594,3 +598,224 @@ async def test_recheck_counts_what_is_still_empty(
 
     assert result["ready"] is False
     assert t.note == "1 still empty"
+
+
+# ── is this an application form, or a job board? ────────────────────────────
+#
+# Every case here comes from the live run of 2026-12-17, where two postings
+# reported their site's search widgets as the application's questions.
+
+
+def _f(label: str, i: int = 0) -> dict[str, object]:
+    return {"i": i, "label": label, "kind": "text"}
+
+
+def test_a_posting_page_is_not_a_form() -> None:
+    # PACCAR's advert, exactly as the scan read it.
+    fields = [
+        _f("Search by Keyword", 0),
+        _f("Search by Location", 1),
+        _f("Select how often (in days) to receive an alert:", 2),
+    ]
+    assert has_application_form(fields) is False
+    assert form_fields(fields) == []
+
+
+def test_a_language_picker_is_not_a_form() -> None:
+    # GreenLancer's advert. One control, and the form is a click away.
+    assert has_application_form([_f("Display language")]) is False
+
+
+def test_a_form_that_asks_who_you_are_is_a_form() -> None:
+    assert has_application_form([_f("First name"), _f("Search by Keyword")]) is True
+
+
+def test_an_email_box_is_enough() -> None:
+    assert has_application_form([_f("Email")]) is True
+
+
+def test_many_questions_count_even_without_a_name_box() -> None:
+    # A later step of a multi-page form asks none of the identity questions.
+    fields = [_f(f"Question {n}", n) for n in range(6)]
+    assert has_application_form(fields) is True
+
+
+def test_a_handful_of_unknown_controls_is_not_enough() -> None:
+    assert has_application_form([_f(f"Question {n}", n) for n in range(3)]) is False
+
+
+def test_the_sites_own_widgets_never_reach_the_plan() -> None:
+    fields = [_f("First name", 0), _f("Search by Keyword", 1), _f("Email", 2)]
+    assert [item["i"] for item in form_fields(fields)] == [0, 2]
+
+
+def test_an_unlabelled_control_is_dropped() -> None:
+    assert form_fields([{"i": 0, "label": ""}, {"i": 1}]) == []
+
+
+# ── a tab whose page went away ──────────────────────────────────────────────
+
+
+def test_a_closed_tab_stops_holding_its_slot(runner: ApplyRunner) -> None:
+    # A run of one with a tab the applicant closed used to stall for ever:
+    # the tab still counted as busy, so nothing new ever opened.
+    runner.concurrency = 1
+    runner.tabs = {"a1": tab(state=TabState.NEEDS_YOU)}
+    runner._pages = {}
+    assert runner._free_slots() == 1
+
+
+def test_an_open_tab_still_holds_its_slot(runner: ApplyRunner) -> None:
+    runner.concurrency = 1
+    runner.tabs = {"a1": tab(state=TabState.NEEDS_YOU)}
+    runner._pages = {"a1": object()}  # type: ignore[dict-item]
+    assert runner._free_slots() == 0
+
+
+def test_status_says_which_tabs_are_still_open(runner: ApplyRunner) -> None:
+    runner.tabs = {"a1": tab(), "a2": tab(id="a2")}
+    runner._pages = {"a1": object()}  # type: ignore[dict-item]
+    by_id = {t["id"]: t for t in runner.status()["tabs"]}
+    assert by_id["a1"]["page_open"] is True
+    assert by_id["a2"]["page_open"] is False
+
+
+async def test_closing_a_tab_keeps_the_posting_and_says_so(runner: ApplyRunner) -> None:
+    runner.tabs = {"a1": tab(state=TabState.FILLED)}
+    runner._pages = {"a1": object()}  # type: ignore[dict-item]
+
+    await runner._closed("a1")
+
+    assert "a1" in runner.tabs
+    assert runner.tabs["a1"].state is TabState.NEEDS_YOU
+    assert "Reopen it" in runner.tabs["a1"].note
+    assert "a1" not in runner._pages
+
+
+async def test_closing_a_submitted_tab_changes_nothing(runner: ApplyRunner) -> None:
+    runner.tabs = {"a1": tab(state=TabState.SUBMITTED, note="you submitted this one")}
+    runner._pages = {"a1": object()}  # type: ignore[dict-item]
+
+    await runner._closed("a1")
+
+    assert runner.tabs["a1"].state is TabState.SUBMITTED
+    assert runner.tabs["a1"].note == "you submitted this one"
+
+
+async def test_reopening_fills_the_form_again(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+
+    async def fake_open(t: Tab) -> None:
+        opened.append(t.url)
+        t.state = TabState.FILLED
+
+    monkeypatch.setattr(runner, "_open", fake_open)
+    runner.tabs = {
+        "a1": tab(
+            state=TabState.NEEDS_YOU,
+            note="you closed this tab. Reopen it to fill the form again.",
+            filled=[{"label": "First name", "value": "Harshit"}],
+        )
+    }
+
+    summary = await runner.reopen("a1")
+
+    assert opened == ["https://jobs.example.test/1"]
+    assert summary["state"] == TabState.FILLED.value
+    # Nothing typed into the old page survived the close, so the record of
+    # what was filled cannot survive it either.
+    assert summary["filled"] == []
+
+
+async def test_reopening_an_unknown_tab_is_an_error(runner: ApplyRunner) -> None:
+    with pytest.raises(LookupError):
+        await runner.reopen("nope")
+
+
+# ── the page changed under a tab ────────────────────────────────────────────
+
+
+class _LivePage:
+    """Just enough page for the navigation listener."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def is_closed(self) -> bool:
+        return False
+
+
+async def test_a_reload_fills_the_form_again(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Everything in the form is gone after a reload, and so is the overlay.
+    filled: list[str] = []
+    monkeypatch.setattr(runner, "_dismiss_banner", _noop)
+    monkeypatch.setattr(runner, "_reach_form", _noop)
+    monkeypatch.setattr(runner, "_fill", lambda t: _record(filled, t.id))
+
+    here = "https://jobs.example.test/1"
+    runner.tabs = {"a1": tab(state=TabState.FILLED, scanned_url=here, updated=0.0)}
+    runner._pages = {"a1": _LivePage(here)}  # type: ignore[dict-item]
+
+    await runner._revisit("a1")
+
+    assert filled == ["a1"]
+
+
+async def test_our_own_navigation_does_not_fill_twice(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filled: list[str] = []
+    monkeypatch.setattr(runner, "_dismiss_banner", _noop)
+    monkeypatch.setattr(runner, "_reach_form", _noop)
+    monkeypatch.setattr(runner, "_fill", lambda t: _record(filled, t.id))
+
+    here = "https://jobs.example.test/1"
+    runner.tabs = {"a1": tab(state=TabState.FILLED, scanned_url=here)}
+    runner._pages = {"a1": _LivePage(here)}  # type: ignore[dict-item]
+
+    await runner._revisit("a1")
+
+    assert filled == []
+
+
+async def test_a_hop_to_another_page_fills_however_recent(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PACCAR's advert hands off to SuccessFactors a second after the advert
+    # was scanned. The debounce alone swallowed it.
+    filled: list[str] = []
+    monkeypatch.setattr(runner, "_dismiss_banner", _noop)
+    monkeypatch.setattr(runner, "_reach_form", _noop)
+    monkeypatch.setattr(runner, "_fill", lambda t: _record(filled, t.id))
+
+    runner.tabs = {"a1": tab(state=TabState.NEEDS_YOU, scanned_url="https://jobs.example.test/1")}
+    runner._pages = {"a1": _LivePage("https://careers.other.test/apply")}  # type: ignore[dict-item]
+
+    await runner._revisit("a1")
+
+    assert filled == ["a1"]
+
+
+async def test_a_submitted_tab_is_never_filled_again(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filled: list[str] = []
+    monkeypatch.setattr(runner, "_fill", lambda t: _record(filled, t.id))
+    runner.tabs = {"a1": tab(state=TabState.SUBMITTED, scanned_url="x", updated=0.0)}
+    runner._pages = {"a1": _LivePage("https://jobs.example.test/thanks")}  # type: ignore[dict-item]
+
+    await runner._revisit("a1")
+
+    assert filled == []
+
+
+async def _noop(*_a, **_k) -> None:
+    return None
+
+
+async def _record(into: list[str], value: str) -> None:
+    into.append(value)
