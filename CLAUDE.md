@@ -111,7 +111,7 @@ scripts/           check_licenses.py (CI); diagnose_*.py are untracked one-off d
   - `fieldmap` (GET), `fieldmap/learn` (POST), `fieldmap/{label}` (DELETE)
   - `apply/find` (POST), `apply/queue` (GET)
   - `apply/receipt` (POST), `apply/receipts` (GET), `apply/receipt/submitted` (POST)
-  - `apply/run/{start,status,answer,rescan,skip,shot,stop}` — the headed
+  - `apply/run/{start,status,answer,rescan,reopen,skip,shot,stop}` — the headed
     browser. **No submit route exists, on purpose**: see below
   - `fill/bundle.js` and `fill/{name}` (the browser filler's own scripts)
   - `auth/{status,login,users}`, `health`
