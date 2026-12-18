@@ -15,7 +15,7 @@ from typing import Any
 
 from loguru import logger
 
-from job_sentinel.sources.base import JobPosting, JobQuery, JobSource
+from job_sentinel.sources.base import JobPosting, JobQuery, JobSource, keywords_match
 
 
 class RemoteOkSource(JobSource):
@@ -59,7 +59,7 @@ class RemoteOkSource(JobSource):
                 haystack = " ".join(
                     str(item.get(f, "")) for f in ("position", "company", "tags", "description")
                 ).lower()
-                if kw not in haystack:
+                if not keywords_match(haystack, kw):
                     continue
 
             tags: list[str] = item.get("tags") or []

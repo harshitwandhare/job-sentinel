@@ -77,6 +77,17 @@ class JobQuery(BaseModel):
     limit: int = 50
 
 
+def keywords_match(haystack: str, keywords: str) -> bool:
+    """True when every word of ``keywords`` appears somewhere in ``haystack``.
+
+    Sources with no server-side search filter client-side. Matching the whole
+    phrase as one substring misses "Software Engineering Intern" for the query
+    "software engineer intern"; matching word by word does not. Both arguments
+    are expected lowercase. An empty query matches everything.
+    """
+    return all(word in haystack for word in keywords.split())
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Error record
 # ─────────────────────────────────────────────────────────────────────────────

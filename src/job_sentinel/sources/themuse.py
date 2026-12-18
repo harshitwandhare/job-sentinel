@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from loguru import logger
 
-from job_sentinel.sources.base import JobPosting, JobQuery, JobSource
+from job_sentinel.sources.base import JobPosting, JobQuery, JobSource, keywords_match
 
 
 class TheMuseSource(JobSource):
@@ -68,7 +68,7 @@ class TheMuseSource(JobSource):
                             " ".join(c.get("name", "") for c in item.get("categories", [])),
                         ]
                     ).lower()
-                    if kw not in haystack:
+                    if not keywords_match(haystack, kw):
                         continue
 
                 company = item.get("company") or {}
