@@ -695,9 +695,24 @@ class ApplyRunner:
             return
         if not spot:
             return
-        await page.mouse.click(spot["x"], spot["y"])
+        await ApplyRunner._click_at(page, spot["x"], spot["y"])
         await page.wait_for_timeout(600)
         logger.debug("Apply runner: dismissed a banner with {}", spot["text"])
+
+    @staticmethod
+    async def _click_at(page: Page, x: float, y: float) -> None:
+        """Click a point with nothing of ours in the way.
+
+        Whatever sits under the mouse at those coordinates takes the click,
+        and the panel covers the bottom-right corner of every page it is on.
+        A submit button down there got the panel instead, which looks from
+        the outside exactly like a button that does nothing.
+        """
+        await page.evaluate(_HIDE_OVERLAY_JS, True)
+        try:
+            await page.mouse.click(x, y)
+        finally:
+            await page.evaluate(_HIDE_OVERLAY_JS, False)
 
     @staticmethod
     async def _settle(page: Page) -> None:
@@ -750,7 +765,7 @@ class ApplyRunner:
             spot = await page.evaluate(_APPLY_BUTTON_JS)
             if not spot:
                 return
-            await page.mouse.click(spot["x"], spot["y"])
+            await self._click_at(page, spot["x"], spot["y"])
             await page.wait_for_timeout(2200)
             if await self._on_a_form(page):
                 return
@@ -942,7 +957,7 @@ class ApplyRunner:
         box = await page.evaluate("(i) => window.__jsFill.locate(i)", index)
         if not box:
             return None
-        await page.mouse.click(box["x"], box["y"])
+        await self._click_at(page, box["x"], box["y"])
         await page.wait_for_timeout(400)
 
         for want in candidates:
@@ -991,7 +1006,7 @@ class ApplyRunner:
             text = str(option.get("text", "")).strip()
             low = text.lower()
             if low == needle or low.startswith(needle):
-                await page.mouse.click(option["x"], option["y"])
+                await ApplyRunner._click_at(page, option["x"], option["y"])
                 await page.wait_for_timeout(350)
                 return text
         return None
@@ -1032,7 +1047,13 @@ class ApplyRunner:
                     }
                 )
             else:
-                tab.needs_you.append({"label": "Resume", "why": "no resume field on this page"})
+                # Not his to do, so not a row in "needs you". A form whose
+                # resume step comes later has no upload here, and listing
+                # one anyway left a row nothing could ever clear: the tab
+                # could not reach "filled", so the panel never offered
+                # Submit and the button stayed on "check again" for ever.
+                tab.resume_reason = "no resume field on this page"
+                logger.info("Apply runner: {} has no resume field", tab.id)
             return
         try:
             if slot["id"]:
@@ -1188,7 +1209,7 @@ class ApplyRunner:
         if not box:
             return {"ok": False, "reason": "the submit button moved away"}
 
-        await page.mouse.click(box["x"], box["y"])
+        await self._click_at(page, box["x"], box["y"])
         await page.wait_for_timeout(2500)
 
         tab.state = TabState.SUBMITTED
@@ -1217,10 +1238,10 @@ class ApplyRunner:
                 msg = f"no open tab {tab_id}"
                 raise LookupError(msg)
 
-            spot = await page.evaluate(_NEXT_BUTTON_JS)
+            spot = await page.evaluate(_NEXT_BUTTON_JS, True)
             if not spot:
                 return {"ok": False, "reason": "no next-page button on this step"}
-            await page.mouse.click(spot["x"], spot["y"])
+            await self._click_at(page, spot["x"], spot["y"])
             await page.wait_for_timeout(2500)
             await self._fill(tab)
             return {"ok": True, "button": spot["text"], **tab.summary()}
@@ -1365,7 +1386,7 @@ class ApplyRunner:
             # Shown instead of the submit button when the form is not on
             # screen yet, which on Workday means an account is in the way.
             "gated": any(r["label"] == "The application form" for r in tab.needs_you),
-            "hasNext": bool(await page.evaluate(_NEXT_BUTTON_JS)),
+            "hasNext": bool(await page.evaluate(_NEXT_BUTTON_JS, False)),
         }
         try:
             await page.evaluate(_PAINT_JS, payload)
@@ -1409,8 +1430,18 @@ _SIGN_IN_JS = """
 #: Anything that reads like a submission is excluded here rather than left to
 #: the caller. Advancing a page and sending an application are one click
 #: apart on a Workday form, and only one of them is reversible.
+#: Pass ``true`` to scroll the button into view before measuring it, which
+#: is what clicking needs and what merely asking "is there one?" must not do.
+#: Take the panel out of the way of a click, and put it back.
+_HIDE_OVERLAY_JS = """
+(hide) => {
+  const host = document.getElementById("job-sentinel-filler");
+  if (host) host.style.visibility = hide ? "hidden" : "";
+}
+"""
+
 _NEXT_BUTTON_JS = """
-() => {
+(scroll) => {
   const ns = window.__jsFill;
   const WANT = /^(next|continue|save and continue|save & continue|next step|proceed)$/i;
   const SKIP = /submit|apply now|send application|finish|complete application/i;
@@ -1418,7 +1449,10 @@ _NEXT_BUTTON_JS = """
     if (!ns.isVisible(el) || el.disabled) continue;
     const text = (ns.visibleText(el) || el.value || "").trim();
     if (!WANT.test(text) || SKIP.test(text)) continue;
-    el.scrollIntoView({ block: "center" });
+    // Only when the caller is about to click. Every repaint of the panel
+    // asks this question too, and scrolling as a side effect of asking it
+    // jerked the page away from whatever was being read.
+    if (scroll) el.scrollIntoView({ block: "center" });
     const b = el.getBoundingClientRect();
     if (!b.width || !b.height) continue;
     return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
