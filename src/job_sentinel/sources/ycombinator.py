@@ -29,7 +29,7 @@ from typing import Any
 
 from loguru import logger
 
-from job_sentinel.sources.base import JobPosting, JobQuery, JobSource
+from job_sentinel.sources.base import JobPosting, JobQuery, JobSource, keywords_match
 
 #: Suffixes of the engineering board. The bare page comes first.
 LOCATION_PAGES: tuple[str, ...] = (
@@ -83,7 +83,7 @@ class YCombinatorSource(JobSource):
                     # City pages carry sales, design and the rest as well.
                     if item.get("role", "eng") != "eng":
                         continue
-                    if keywords and keywords not in self._haystack(item):
+                    if not keywords_match(self._haystack(item), keywords):
                         continue
                     results.append(self._to_posting(item))
                     if len(results) >= query.limit:

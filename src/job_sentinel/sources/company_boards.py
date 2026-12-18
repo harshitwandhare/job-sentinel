@@ -24,7 +24,7 @@ from typing import Any
 import httpx
 from loguru import logger
 
-from job_sentinel.sources.base import JobPosting, JobQuery, JobSource
+from job_sentinel.sources.base import JobPosting, JobQuery, JobSource, keywords_match
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Supported ATS slugs
@@ -248,7 +248,7 @@ class CompanyBoardSource(JobSource):
             for job in jobs:
                 if kw:
                     haystack = f"{job.title} {job.employer} {job.description_snippet}".lower()
-                    if kw not in haystack:
+                    if not keywords_match(haystack, kw):
                         continue
                 results.append(job)
                 if len(results) >= query.limit:

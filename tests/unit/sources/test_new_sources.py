@@ -12,7 +12,7 @@ import json
 import httpx
 import respx
 
-from job_sentinel.sources.base import JobQuery
+from job_sentinel.sources.base import JobQuery, keywords_match
 from job_sentinel.sources.jobicy import JobicySource
 from job_sentinel.sources.linkedin_guest import LinkedInGuestSource
 from job_sentinel.sources.registry import get_source, list_sources
@@ -131,6 +131,16 @@ class TestJobicy:
         assert job.raw_data["is_remote"] is True
 
     @respx.mock
+    def test_a_multi_word_query_matches_word_by_word(self) -> None:
+        job = {**JOBICY_PAYLOAD["jobs"][0], "jobTitle": "Backend Engineering Intern"}
+        respx.get(url__startswith="https://jobicy.com/api/v2/remote-jobs").mock(
+            return_value=httpx.Response(200, json={"jobs": [job]})
+        )
+        results = JobicySource().search(JobQuery(keywords="backend engineer intern", limit=5))
+
+        assert [r.title for r in results] == ["Backend Engineering Intern"]
+
+    @respx.mock
     def test_entities_in_names_are_decoded(self) -> None:
         job = {
             **JOBICY_PAYLOAD["jobs"][0],
@@ -225,3 +235,18 @@ class TestRegistry:
         for source_id in ("ycombinator", "jobicy", "linkedin_guest"):
             assert source_id in list_sources()
             assert source_id == get_source(source_id).SOURCE_ID
+
+
+class TestKeywordsMatch:
+    def test_every_word_must_appear_in_any_order(self) -> None:
+        assert keywords_match("software engineering intern", "intern software")
+
+    def test_a_word_stem_matches_longer_forms(self) -> None:
+        assert keywords_match("software engineering intern", "software engineer intern")
+
+    def test_a_missing_word_rejects(self) -> None:
+        assert not keywords_match("software engineering intern", "software designer")
+
+    def test_an_empty_query_matches_everything(self) -> None:
+        assert keywords_match("anything", "")
+        assert keywords_match("anything", "   ")

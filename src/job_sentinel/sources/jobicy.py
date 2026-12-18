@@ -16,7 +16,7 @@ from typing import Any
 
 from loguru import logger
 
-from job_sentinel.sources.base import JobPosting, JobQuery, JobSource
+from job_sentinel.sources.base import JobPosting, JobQuery, JobSource, keywords_match
 
 #: Jobicy's own industry slugs, not free text.
 DEFAULT_INDUSTRIES: tuple[str, ...] = ("engineering", "data-science")
@@ -62,7 +62,7 @@ class JobicySource(JobSource):
                     posting = self._to_posting(item, seen)
                     if posting is None:
                         continue
-                    if keywords and keywords not in self._haystack(item):
+                    if not keywords_match(self._haystack(item), keywords):
                         continue
                     results.append(posting)
                     if len(results) >= query.limit:
