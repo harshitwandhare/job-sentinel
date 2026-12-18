@@ -56,6 +56,7 @@ Three rules it keeps
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -106,6 +107,10 @@ _FILL_SCRIPTS = (
 )
 
 _PAGE_TIMEOUT = 60_000
+
+#: A load within this many seconds of a finished fill was this runner's own
+#: doing, not the applicant reloading the page.
+_SELF_NAVIGATION = 6.0
 
 #: Hosts this runner will not drive, whatever is queued against them.
 #:
@@ -158,6 +163,57 @@ def clamp_concurrency(asked: int | None) -> int:
     if not asked or asked < 1:
         return DEFAULT_CONCURRENCY
     return min(int(asked), MAX_CONCURRENCY)
+
+
+#: The furniture a job board puts around a posting: a keyword box, a location
+#: box, a job-alert frequency, a language picker. Controls, all of them, and
+#: none of them part of an application.
+JOB_BOARD_CHROME = re.compile(
+    r"search by|keyword|display language|select how often|receive an alert|job alert|"
+    r"sort by|results per page|locationsearch|frequency|cookie|newsletter|subscribe|"
+    r"search jobs|refine",
+    re.I,
+)
+
+#: A form that takes an application asks who is applying.
+_IDENTITY_LABEL = re.compile(
+    r"first name|last name|full name|e-?mail|resume|\bcv\b|phone|linkedin",
+    re.I,
+)
+
+#: How many unrecognised controls it takes to believe a page is a form when
+#: nothing on it asks who you are.
+_FORM_FIELD_FLOOR = 6
+
+
+def form_fields(fields: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The scanned controls that belong to the form, not to the site around it."""
+    kept = []
+    for item in fields:
+        label = str(item.get("label") or "").strip()
+        if label and not JOB_BOARD_CHROME.search(label):
+            kept.append(item)
+    return kept
+
+
+def has_application_form(fields: Sequence[dict[str, Any]]) -> bool:
+    """Whether a scan found an application form rather than a job board.
+
+    PACCAR's posting page carries a keyword box, a location box and a
+    job-alert frequency, so counting controls says "form" and the runner
+    stops looking for the Apply button. It did exactly that on 2026-12-17 and
+    reported ``locationsearch`` and ``frequency`` as the questions on a
+    PACCAR application. GreenLancer went the same way: its Rippling form is
+    one click past the advert, and the advert's own language picker was
+    enough to keep the run from ever clicking.
+
+    A form asks who is applying, or it asks a great many questions. Three
+    widgets in a site header are neither.
+    """
+    real = form_fields(fields)
+    if any(_IDENTITY_LABEL.search(str(item.get("label") or "")) for item in real):
+        return True
+    return len(real) >= _FORM_FIELD_FLOOR
 
 
 #: Longer than any real option on a radio or a checkbox.
@@ -247,6 +303,9 @@ class Tab:
     resume_reason: str = ""
     note: str = ""
     updated: float = field(default_factory=time.time)
+    #: The page the last fill actually read. A load that lands somewhere
+    #: else is a new form, however recently the last one was filled.
+    scanned_url: str = ""
 
     def summary(self) -> dict[str, Any]:
         """What the caller sees. Values included: it is the caller's own data."""
@@ -351,10 +410,19 @@ class ApplyRunner:
         # there whatever the page does to the document afterwards. This is
         # also why no content security policy can keep it out.
         await context.add_init_script(script=self._fill_bundle())
+        # Closing the window is how a person ends a run, so the next start
+        # has to launch a browser rather than talk to a dead one.
+        context.on("close", lambda _c: self._forget_browser())
         typed: BrowserContext = context
         self._context = typed
         logger.info("Apply runner: browser up | profile={}", self._profile_dir)
         return typed
+
+    def _forget_browser(self) -> None:
+        """The browser went away without us closing it."""
+        self._context = None
+        self._pages.clear()
+        logger.info("Apply runner: the browser window was closed")
 
     async def stop(self) -> dict[str, Any]:
         """Close the browser. Anything unsubmitted stays unsubmitted."""
@@ -393,7 +461,12 @@ class ApplyRunner:
 
     def status(self) -> dict[str, Any]:
         """Everything about the run. Reads state only, so it never blocks."""
-        tabs = [t.summary() for t in self.tabs.values()]
+        tabs = [
+            # Whether the page is still there, so a caller knows which tabs
+            # can be reopened rather than having to read the note.
+            {**t.summary(), "page_open": tab_id in self._pages}
+            for tab_id, t in self.tabs.items()
+        ]
         blocked = [t for t in tabs if t["state"] == TabState.BLOCKED.value]
         return {
             "alive": self.alive,
@@ -414,8 +487,13 @@ class ApplyRunner:
         }
 
     def _free_slots(self) -> int:
+        # A tab with no page is not using a slot, whatever its state says. A
+        # closed one held its slot for ever before this, and a run of five
+        # stalled at four the first time the applicant closed a window.
         busy = sum(
-            1 for t in self.tabs.values() if t.state not in {TabState.SUBMITTED, TabState.FAILED}
+            1
+            for tab_id, t in self.tabs.items()
+            if t.state not in {TabState.SUBMITTED, TabState.FAILED} and tab_id in self._pages
         )
         return max(0, self.concurrency - busy)
 
@@ -448,14 +526,123 @@ class ApplyRunner:
         async with self._lock:
             await self._pump()
 
+    def _spawn(self, coro: Any) -> None:
+        """Run something in the background and keep a reference to it."""
+        task = asyncio.create_task(coro)
+        self._refills.add(task)
+        task.add_done_callback(self._refills.discard)
+
+    def _after_navigation(self, tab_id: str) -> None:
+        self._spawn(self._revisit(tab_id))
+
+    def _after_close(self, tab_id: str) -> None:
+        self._spawn(self._closed(tab_id))
+
+    async def _revisit(self, tab_id: str) -> None:
+        """Fill a tab again after the page under it changed.
+
+        Fires on every load, which includes the ones this runner caused, so
+        it waits for the lock and then checks whether a fill has just
+        finished. Anything within :data:`_SELF_NAVIGATION` seconds was ours.
+        """
+        await asyncio.sleep(1.5)
+        async with self._lock:
+            tab = self.tabs.get(tab_id)
+            page = self._pages.get(tab_id)
+            if tab is None or page is None or page.is_closed():
+                return
+            if tab.state in {TabState.SUBMITTED, TabState.FAILED}:
+                return
+            # A hop to another host is a different form, so it is filled
+            # again however recently the last one finished. PACCAR's advert
+            # hands off to SuccessFactors and the debounce alone swallowed
+            # it, leaving the tab reporting the advert's empty scan.
+            if page.url == tab.scanned_url and time.time() - tab.updated < _SELF_NAVIGATION:
+                return
+            logger.info("Apply runner: page changed under {}, filling again", tab_id)
+            try:
+                await self._dismiss_banner(page)
+                await self._reach_form(page)
+                await self._fill(tab)
+            except Exception as exc:
+                tab.note = f"could not fill this page again: {exc}"
+                logger.warning("Apply runner: refill failed for {} | {}", tab_id, exc)
+
+    async def _closed(self, tab_id: str) -> None:
+        """Note that the applicant closed a tab, and free its slot.
+
+        The tab is kept rather than dropped, so its posting is still in the
+        run and :meth:`reopen` can put it back. A submitted one is left
+        alone: closing the tab after submitting is the normal way to finish.
+        """
+        async with self._lock:
+            tab = self.tabs.get(tab_id)
+            self._pages.pop(tab_id, None)
+            if tab is None or tab.state in {TabState.SUBMITTED, TabState.FAILED}:
+                return
+            tab.state = TabState.NEEDS_YOU
+            tab.note = "you closed this tab. Reopen it to fill the form again."
+            tab.updated = time.time()
+            await self._pump()
+
+    async def reopen(self, tab_id: str) -> dict[str, Any]:
+        """Open a closed tab's posting again and fill it from scratch.
+
+        Nothing typed into the old page survives a close, so this is a fresh
+        pass over the form rather than a restoration of one.
+        """
+        async with self._lock:
+            tab = self.tabs.get(tab_id)
+            if tab is None:
+                msg = f"no tab {tab_id}"
+                raise LookupError(msg)
+            old = self._pages.pop(tab_id, None)
+            if old is not None and not old.is_closed():
+                await old.close()
+            tab.state = TabState.OPENING
+            tab.note = ""
+            tab.filled, tab.needs_you, tab.not_filled, tab.questions = [], [], [], []
+            try:
+                await self._open(tab)
+            except Exception as exc:
+                tab.state = TabState.FAILED
+                tab.note = str(exc)
+                logger.warning("Apply runner: could not reopen {} | {}", tab.url, exc)
+            return tab.summary()
+
     async def _open(self, tab: Tab) -> None:
         context = await self._ensure_browser()
         page = await context.new_page()
         self._pages[tab.id] = page
+        await self._wire(tab.id, page)
+        await page.goto(tab.url, wait_until="domcontentloaded", timeout=_PAGE_TIMEOUT)
+        await page.wait_for_timeout(1500)
+        if not tab.title:
+            tab.title = await page.title()
+        await self._dismiss_banner(page)
+        await self._reach_form(page)
+        try:
+            await self._fill(tab)
+        except Exception as exc:
+            # A page that navigates under the scan takes the whole fill down
+            # with it, and PACCAR's advert hands off to SuccessFactors
+            # exactly while the form is being read. One retry, once the hop
+            # has landed, rather than a tab that failed on a race.
+            logger.info("Apply runner: {} moved under the scan, trying again | {}", tab.id, exc)
+            await page.wait_for_timeout(2500)
+            await self._reach_form(page)
+            await self._fill(tab)
+
+    async def _wire(self, tab_id: str, page: Page) -> None:
+        """Give one page its bindings and its listeners.
+
+        Separate from :meth:`_open` because reopening a tab the applicant
+        closed has to rebuild all of this on the new page, and a page without
+        the bindings has an overlay whose buttons do nothing.
+        """
         # The overlay's Submit button calls straight back into this process.
         # Nothing else can reach submit, which is what keeps that click a
         # human one.
-        tab_id = tab.id
 
         async def _submit_binding(_source: Any) -> dict[str, Any]:
             return await self.submit(tab_id)
@@ -479,13 +666,15 @@ class ApplyRunner:
         await page.expose_binding("__jsRecheck", _recheck_binding)
         await page.expose_binding("__jsRescan", _rescan_binding)
         await page.expose_binding("__jsNext", _next_binding)
-        await page.goto(tab.url, wait_until="domcontentloaded", timeout=_PAGE_TIMEOUT)
-        await page.wait_for_timeout(1500)
-        if not tab.title:
-            tab.title = await page.title()
-        await self._dismiss_banner(page)
-        await self._reach_form(page)
-        await self._fill(tab)
+
+        # A reload wipes the overlay and every value in the form, and the
+        # applicant reloads a lot: a form that half loaded, a page that
+        # wanted a sign-in, a step that hung. Before this the tab came back
+        # blank with a stale "filled 24" in the status, which reads as done.
+        page.on("load", lambda _p: self._after_navigation(tab_id))
+        # A closed tab used to hold its slot for ever, so the run stalled
+        # with four tabs open and a queue that would not advance.
+        page.on("close", lambda _p: self._after_close(tab_id))
 
     @staticmethod
     async def _dismiss_banner(page: Page) -> None:
@@ -535,7 +724,11 @@ class ApplyRunner:
         Two ways, cheapest first: the ``/apply`` page Lever and Ashby serve,
         then an Apply button clicked for real.
         """
-        if await page.evaluate("() => (window.__jsFill.labels().fields || []).length"):
+        if await self._on_a_form(page):
+            return
+        if await page.evaluate(_CAPTCHA_JS):
+            # Clicking around behind a challenge achieves nothing, and the
+            # challenge is his to clear.
             return
 
         url = page.url.split("?")[0].rstrip("/")
@@ -543,7 +736,7 @@ class ApplyRunner:
             try:
                 await page.goto(f"{url}/apply", wait_until="domcontentloaded", timeout=30_000)
                 await page.wait_for_timeout(1200)
-                if await page.evaluate("() => (window.__jsFill.labels().fields || []).length"):
+                if await self._on_a_form(page):
                     return
                 await page.go_back(wait_until="domcontentloaded", timeout=30_000)
                 await page.wait_for_timeout(800)
@@ -559,11 +752,34 @@ class ApplyRunner:
                 return
             await page.mouse.click(spot["x"], spot["y"])
             await page.wait_for_timeout(2200)
-            if await page.evaluate("() => (window.__jsFill.labels().fields || []).length"):
+            if await self._on_a_form(page):
                 return
 
+    @staticmethod
+    async def _on_a_form(page: Page) -> bool:
+        """Is an application form on screen, as opposed to a job board?"""
+        try:
+            scan = await page.evaluate("() => window.__jsFill.labels()")
+        except Exception as exc:
+            logger.debug("Apply runner: could not scan for a form | {}", exc)
+            return False
+        return has_application_form(scan.get("fields") or [])
+
     async def _fill(self, tab: Tab) -> None:
-        """Scan the form, answer what we can, stop on what we cannot."""
+        """Scan the form, answer what we can, stop on what we cannot.
+
+        Stamping the tab on the way out is what tells a ``load`` listener
+        that the navigation it just saw was this runner's own.
+        """
+        page = self._pages.get(tab.id)
+        try:
+            await self._fill_once(tab)
+        finally:
+            tab.updated = time.time()
+            if page is not None and not page.is_closed():
+                tab.scanned_url = page.url
+
+    async def _fill_once(self, tab: Tab) -> None:
         from job_sentinel.profile import load_answers
 
         page = self._pages[tab.id]
@@ -578,9 +794,19 @@ class ApplyRunner:
             await self._paint(tab)
             return
 
-        fields = scan.get("fields", [])
-        gate = await page.evaluate(_SIGN_IN_JS)
-        if gate or not fields:
+        # The form's own controls only. A posting page's keyword box is a
+        # control like any other and the bank has an answer for it, which is
+        # how a search box came to hold a phone number.
+        fields = form_fields(scan.get("fields") or [])
+        on_a_form = has_application_form(fields)
+        gate = str(await page.evaluate(_SIGN_IN_JS) or "")
+        if not on_a_form and not gate:
+            # Only when there is nothing to fill. Greenhouse embeds a
+            # Cloudflare challenge in every one of its forms, and treating
+            # that as a wall stopped the Bandwidth application dead on a
+            # form that was filling perfectly well the day before.
+            gate = str(await page.evaluate(_CAPTCHA_JS) or "")
+        if gate or not on_a_form:
             # Every Workday tenant puts its form behind an account. Creating
             # one, and typing the password, stays with the applicant: this
             # says so plainly and waits, rather than reporting an empty form
@@ -1158,7 +1384,7 @@ _SIGN_IN_JS = """
   const ns = window.__jsFill;
   const visible = (el) => el && ns.isVisible(el);
   const pw = [...document.querySelectorAll("input[type=password]")].filter(visible);
-  const body = (document.body.innerText || "").toLowerCase();
+  const body = ((document.body && document.body.innerText) || "").toLowerCase();
 
   // Workday asks you to pick a sign-in method before it shows a password
   // box at all, so looking for one finds nothing on the step that is most
@@ -1259,6 +1485,28 @@ _DECLINE_COOKIES_JS = """
 #: Matched on the words a person reads, like everything else here. "Apply
 #: with LinkedIn" and "Apply with Indeed" are excluded on purpose: they hand
 #: the application to a third party and sign in as somebody.
+#: A bot check standing between the runner and the form.
+#:
+#: Solving one is the applicant's, always. Saying so is the point of this:
+#: GreenLancer's Rippling board put a Cloudflare challenge in front of the
+#: advert and the tab reported "no form on this page yet", which sends him
+#: looking for an application step that is not the problem.
+_CAPTCHA_JS = """
+() => {
+  const ns = window.__jsFill;
+  const CHALLENGE = /recaptcha|hcaptcha|turnstile|challenges\\.cloudflare/i;
+  const frames = [...document.querySelectorAll("iframe")].filter(
+    (f) => ns.isVisible(f) && CHALLENGE.test(f.src || ""),
+  );
+  if (frames.length) return "clear a bot check";
+  const body = (document.body && document.body.innerText) || "";
+  if (/verify you are human|performing security verification|i'?m not a robot/i.test(body)) {
+    return "clear a bot check";
+  }
+  return "";
+}
+"""
+
 _APPLY_BUTTON_JS = """
 () => {
   const ns = window.__jsFill;
@@ -1271,15 +1519,25 @@ _APPLY_BUTTON_JS = """
   ];
   // Signing in as somebody through a third party is the applicant's to do.
   const SKIP = /linkedin|indeed|google|facebook|seek|xing|autofill|last application/i;
-  const nodes = [...document.querySelectorAll("a, button, [role=button], input[type=submit]")];
+  // menuitem is here because PACCAR's Apply now is a dropdown: the first
+  // click opens a menu whose only entry is another Apply Now, and without
+  // this the loop clicked the toggle three times and gave up on the advert.
+  const nodes = [...document.querySelectorAll(
+    "a, button, [role=button], [role=menuitem], input[type=submit]",
+  )];
   for (const WANT of TIERS) {
     for (const el of nodes) {
+      // Clicked already on an earlier pass of this same page. Without the
+      // mark the loop keeps choosing whichever matching control sits
+      // highest in the document, which is the one that did nothing.
+      if (el.dataset && el.dataset.jsApplyTried) continue;
       if (!ns.isVisible(el) || el.disabled) continue;
       const text = (ns.visibleText(el) || el.value || "").trim();
       if (!WANT.test(text) || SKIP.test(text)) continue;
       el.scrollIntoView({ block: "center" });
       const b = el.getBoundingClientRect();
       if (!b.width || !b.height) continue;
+      if (el.dataset) el.dataset.jsApplyTried = "1";
       return { text, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
     }
   }
