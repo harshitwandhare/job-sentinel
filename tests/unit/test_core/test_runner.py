@@ -819,3 +819,46 @@ async def _noop(*_a, **_k) -> None:
 
 async def _record(into: list[str], value: str) -> None:
     into.append(value)
+
+
+# ── the row that could never be cleared ─────────────────────────────────────
+
+
+class _NoUploadPage:
+    """A form with no file input anywhere on it."""
+
+    def __init__(self) -> None:
+        self.url = "https://jobs.example.test/1"
+
+    def is_closed(self) -> bool:
+        return False
+
+    async def evaluate(self, script, *_a):
+        return None
+
+    async def wait_for_timeout(self, _ms) -> None:
+        return None
+
+
+async def test_a_page_with_no_resume_field_does_not_block_submit(
+    runner: ApplyRunner, tmp_path
+) -> None:
+    # This is what kept the panel on "I have filled these, check again" for
+    # ever: a needs-you row naming a field that is not on the page, which
+    # recheck can never clear, so the tab never reached "filled" and the
+    # Submit button was never offered.
+    from job_sentinel.profile import AnswerBank, save_answers
+
+    resume = tmp_path / "Resume.pdf"
+    resume.write_bytes(b"%PDF-1.4\n")
+    bank = AnswerBank(resume_root=str(tmp_path), resume_default="Resume.pdf")
+    save_answers(bank, runner._answers_path)
+
+    t = tab()
+    runner.tabs = {t.id: t}
+    runner._pages = {t.id: _NoUploadPage()}  # type: ignore[dict-item]
+
+    await runner._attach_resume(t)
+
+    assert t.needs_you == []
+    assert t.resume_reason == "no resume field on this page"
