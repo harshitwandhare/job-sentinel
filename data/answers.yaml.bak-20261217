@@ -1,0 +1,2495 @@
+version: 1
+updated: '2026-11-03'
+resume_root: D:\Github\resumes
+fields:
+- id: legal_name
+  match:
+  - legal name
+  - full legal name
+  kind: text
+  value: Harshit Maroti Wandhare
+  options: []
+  note: ''
+- id: first_name
+  match:
+  - first name
+  - given name
+  kind: text
+  value: Harshit
+  options: []
+  note: ''
+- id: last_name
+  match:
+  - last name
+  - family name
+  - surname
+  kind: text
+  value: Wandhare
+  options: []
+  note: ''
+- id: preferred_name
+  match:
+  - preferred name
+  - preferred first name
+  kind: text
+  value: Harshit
+  options: []
+  note: ''
+- id: email
+  match:
+  - email address
+  - e mail
+  - email
+  kind: text
+  value: harshit.wandhare@utdallas.edu
+  options: []
+  note: The address on the resume. Keep the application, the resume and any referral
+    email on this one so a referral can attach to the record.
+- id: phone
+  match:
+  - phone number
+  - mobile number
+  - telephone
+  - phone
+  kind: text
+  value: +1 (945) 396-5740
+  options: []
+  note: ''
+- id: city
+  match:
+  - city
+  kind: text
+  value: Richardson
+  options:
+  - Richardson
+  - Richardson, TX
+  - Richardson, Texas
+  - Dallas
+  - Dallas, TX
+  note: ''
+- id: state
+  match:
+  - state
+  - province
+  - state province
+  kind: select
+  value: Texas
+  options:
+  - Texas
+  - TX
+  note: ''
+- id: postal_code
+  match:
+  - zip code
+  - postal code
+  - zip
+  kind: text
+  value: '75080'
+  options: []
+  note: ''
+- id: country
+  match:
+  - country
+  - country of residence
+  kind: select
+  value: United States
+  options:
+  - United States
+  - United States of America
+  - USA
+  - US
+  note: ''
+- id: street_address
+  match:
+  - street address
+  - address line 1
+  - street
+  - address 1
+  kind: text
+  value: 955 W President George Bush Hwy
+  options: []
+  note: ''
+- id: linkedin
+  match:
+  - linkedin profile
+  - linkedin url
+  - linkedin
+  kind: text
+  value: https://linkedin.com/in/harshit-wandhare
+  options: []
+  note: ''
+- id: github
+  match:
+  - github profile
+  - github url
+  - github
+  kind: text
+  value: https://github.com/harshitwandhare
+  options: []
+  note: ''
+- id: portfolio
+  match:
+  - portfolio
+  - personal website
+  - website url
+  kind: text
+  value: https://harshitwandhare.com
+  options: []
+  note: ''
+- id: pronouns
+  match:
+  - pronouns
+  kind: select
+  value: He/Him
+  options:
+  - He/Him
+  - he/him
+  - He/Him/His
+  note: ''
+- id: school
+  match:
+  - school name
+  - university
+  - college or university
+  - school
+  kind: text
+  value: The University of Texas at Dallas
+  options:
+  - The University of Texas at Dallas
+  - University of Texas - Dallas
+  - University of Texas at Dallas
+  - The University of Texas At Dallas
+  - UT Dallas
+  note: ''
+- id: degree
+  match:
+  - degree type
+  - degree level
+  - degree
+  kind: select
+  value: Master of Science
+  options:
+  - Master's Degree
+  - Master of Science
+  - Master's
+  - Masters
+  - Master
+  - MS
+  note: ''
+- id: major
+  match:
+  - major
+  - field of study
+  - area of study
+  - discipline
+  kind: text
+  value: Computer Science
+  options:
+  - Computer Science
+  - Computer Science (CS)
+  - Computer Sciences
+  - Computing
+  note: ''
+- id: education_start
+  match:
+  - education start date
+  - start date school
+  - from date school
+  kind: date
+  value: 2026-08
+  options: []
+  note: ''
+- id: graduation_date
+  match:
+  - expected graduation date
+  - anticipated graduation
+  - graduation date
+  - expected completion date
+  kind: date
+  value: 2028-05
+  options: []
+  note: ''
+- id: graduation_term
+  match:
+  - graduation term
+  - expected graduation term
+  - anticipated term
+  kind: select
+  value: Spring 2028
+  options:
+  - Spring 2028
+  - Spring 2028 (May)
+  - May 2028
+  note: ''
+- id: returning_to_school
+  match:
+  - will you be returning to school
+  - returning to school after the internship
+  - enrolled in a degree program after the internship
+  kind: radio
+  value: 'Yes'
+  options:
+  - 'Yes'
+  note: Two semesters remain after Summer 2027.
+- id: gpa
+  match:
+  - gpa
+  - grade point average
+  - cumulative gpa
+  kind: text
+  value: null
+  options: []
+  note: First semester at UT Dallas is still in progress, so there is no graduate
+    GPA yet. If the form means undergraduate, it is 9.53/10.0. Say which, rather than
+    guessing.
+- id: previous_school
+  match:
+  - previous school
+  - undergraduate institution
+  - prior school
+  kind: text
+  value: University of Mumbai (Vidyalankar Institute of Technology)
+  options: []
+  note: ''
+- id: previous_degree
+  match:
+  - previous degree
+  - undergraduate degree
+  - bachelor degree
+  kind: text
+  value: B.E. Computer Engineering
+  options: []
+  note: ''
+- id: authorized_to_work
+  match:
+  - legally authorized to work in the united states
+  - legally authorized to work in the us
+  - authorized to work in the united states
+  - are you authorized to work
+  kind: radio
+  value: 'Yes'
+  options:
+  - 'Yes'
+  note: ''
+- id: requires_sponsorship
+  match:
+  - will you now or in the future require sponsorship
+  - do you now or in the future require sponsorship
+  - require visa sponsorship
+  - need sponsorship for employment visa status
+  - require sponsorship
+  kind: radio
+  value: 'Yes'
+  options:
+  - 'Yes'
+  note: Answer yes. It is the honest answer and the one the certification at the end
+    of the form covers. Postings that exclude sponsorship are screened out before
+    applying, not worked around here.
+- id: us_citizen_or_pr
+  match:
+  - are you a us citizen or permanent resident
+  - us citizen or permanent resident
+  - are you a united states citizen
+  - citizenship status
+  kind: radio
+  value: 'No'
+  options:
+  - 'No'
+  note: ''
+- id: security_clearance
+  match:
+  - can you obtain a security clearance
+  - do you have a security clearance
+  - active security clearance
+  kind: radio
+  value: 'No'
+  options:
+  - 'No'
+  note: ''
+- id: visa_status
+  match:
+  - current visa status
+  - visa status
+  - immigration status
+  - current immigration status
+  - what is your visa
+  - work authorization status
+  - current work authorization
+  kind: text
+  value: F-1 student visa
+  options:
+  - F-1 student visa
+  - F-1
+  - F1
+  - F-1 (CPT/OPT eligible)
+  - Student visa
+  - Other
+  note: F-1 at UT Dallas. CPT authorised. CS is a STEM degree, so the 24-month OPT
+    extension applies.
+- id: work_authorization_detail
+  match:
+  - please explain your work authorization
+  - additional information about your work authorization
+  - describe your work authorization
+  - sponsorship details
+  kind: textarea
+  value: I am an F-1 student. Work authorization for the internship comes through
+    pre-completion OPT, which USCIS issues directly and which requires no petition,
+    no filing and no cost from the employer. After I graduate in May 2028 I have 12
+    months of OPT plus a 24-month STEM extension, so roughly three years of full-time
+    authorization before sponsorship becomes relevant.
+  options: []
+  note: 'Never write CPT. Under the August 2026 SEVP guidance and UT Dallas policy,
+    CPT needs an internship course required by the degree catalog and M.S. Computer
+    Science has none. The route is pre-completion OPT. For on-campus roles neither
+    applies: say it is on-campus employment needing no sponsorship.'
+- id: years_experience
+  match:
+  - years of experience
+  - how many years
+  - total experience
+  - years of work experience
+  kind: text
+  value: Nearly 3
+  options:
+  - Nearly 3
+  - '3'
+  - 2-3 years
+  - '2'
+  - 1-3 years
+  note: 2 years 10 months. Never say three.
+- id: current_employer
+  match:
+  - current employer
+  - most recent employer
+  - current company
+  kind: text
+  value: UT Dallas, Office of Information Technology
+  options: []
+  note: ''
+- id: current_title
+  match:
+  - current title
+  - current job title
+  - most recent title
+  kind: text
+  value: Student Assistant, Identity and Access Management
+  options: []
+  note: ''
+- id: earliest_start
+  match:
+  - earliest start date
+  - available start date
+  - start date
+  kind: date
+  value: '2027-05-17'
+  options: []
+  note: Spring 2027 finals end May 14. Never promise earlier.
+- id: latest_end
+  match:
+  - end date
+  - latest end date
+  - available until
+  kind: date
+  value: '2027-08-23'
+  options: []
+  note: ''
+- id: available_twelve_weeks
+  match:
+  - available for 12 weeks
+  - able to work full time for the duration
+  - commit to a 12 week internship
+  kind: radio
+  value: 'Yes'
+  options:
+  - 'Yes'
+  note: 14 weeks are available.
+- id: willing_to_relocate
+  match:
+  - willing to relocate
+  - are you willing to relocate
+  - open to relocation
+  - relocation required
+  - would you relocate
+  kind: radio
+  value: 'Yes'
+  options:
+  - 'Yes'
+  note: ''
+- id: willing_onsite
+  match:
+  - willing to work on site
+  - work in office
+  - onsite
+  kind: radio
+  value: 'Yes'
+  options:
+  - 'Yes'
+  note: ''
+- id: preferred_location
+  match:
+  - preferred location
+  - location preference
+  kind: text
+  value: Dallas-Fort Worth, then anywhere in the US
+  options: []
+  note: ''
+- id: salary_expectation
+  match:
+  - salary expectation
+  - desired salary
+  - expected compensation
+  kind: text
+  value: Open to the standard intern rate for this role.
+  options: []
+  note: ''
+- id: how_did_you_hear
+  match:
+  - how did you hear about
+  - source
+  - referral source
+  kind: select
+  value: Other
+  options:
+  - Other
+  - Job Board
+  - University
+  note: Most of these come through the Pitt CSC and Simplify list.
+- id: greatest_strength
+  match:
+  - greatest strength
+  - what sets you apart
+  - strongest skill
+  kind: textarea
+  value: 39 pull requests merged into repositories owned by AWS, Google, Anthropic,
+    NVIDIA and the Linux Foundation, 33 of them in agent frameworks, each reproduced
+    with a failing test written before the fix.
+  options: []
+  note: ''
+- id: why_this_company
+  match:
+  - why do you want to work
+  - why this company
+  - why are you interested
+  kind: textarea
+  value: null
+  options: []
+  note: 'Per posting, never stored. Two sentences: one thing from their own posting,
+    one thing he built. Never a paragraph about their mission.'
+- id: start_date_month
+  match:
+  - start date month
+  kind: select
+  value: August
+  options: []
+  note: ''
+- id: start_date_year
+  match:
+  - start date year
+  kind: text
+  value: '2026'
+  options: []
+  note: ''
+- id: end_date_month
+  match:
+  - end date month
+  kind: select
+  value: May
+  options: []
+  note: ''
+- id: end_date_year
+  match:
+  - end date year
+  kind: text
+  value: '2028'
+  options: []
+  note: ''
+- id: do_you_have_any_outstanding_offers_or_deadlines
+  match:
+  - do you have any outstanding offers or deadlines
+  kind: select
+  value: 'No'
+  options: []
+  note: ''
+- id: please_share_additional_detail_for_each_option_y
+  match:
+  - please share additional detail for each option you selected above
+  kind: textarea
+  value: I found the role through a job board while searching for summer 2027 machine
+    learning internships.
+  options: []
+  note: ''
+- id: full_name
+  match:
+  - full name
+  kind: text
+  value: Harshit Wandhare
+  options: []
+  note: ''
+- id: name
+  match:
+  - name
+  kind: text
+  value: Harshit Wandhare
+  options: []
+  note: ''
+- id: i_certify_that_all_the_information_provided_is_t
+  match:
+  - i certify that all the information provided is true and accurate type full name
+    below
+  kind: text
+  value: Harshit Wandhare
+  options: []
+  note: ''
+- id: current_location
+  match:
+  - current location
+  kind: text
+  value: Richardson, Texas, United States
+  options: []
+  note: ''
+- id: present_or_last_employer
+  match:
+  - present or last employer
+  kind: text
+  value: The University of Texas at Dallas
+  options: []
+  note: ''
+- id: reason_for_leaving
+  match:
+  - reason for leaving
+  kind: text
+  value: I have not left. This is my current part-time role while I finish my master's.
+  options: []
+  note: ''
+- id: twitter
+  match:
+  - twitter
+  kind: text
+  value: null
+  options: []
+  note: No account. Left blank on purpose.
+- id: other
+  match:
+  - other
+  kind: text
+  value: null
+  options: []
+  note: Depends on an earlier answer on the form. Yours to fill if it applies.
+- id: if_you_selected_a_protected_individual_or_other_
+  match:
+  - if you selected a protected individual or other to the above question please explain
+    further
+  kind: textarea
+  value: null
+  options: []
+  note: Only applies if you picked that option. Yours.
+- id: if_industry_conference_or_other_please_provide_m
+  match:
+  - if industry conference or other please provide more details
+  kind: text
+  value: null
+  options: []
+  note: Only applies if you picked that option. Yours.
+- id: if_you_selected_other_above_please_specify_below
+  match:
+  - if you selected other above please specify below
+  kind: text
+  value: null
+  options: []
+  note: Only applies if you picked that option. Yours.
+- id: which_location_are_you_applying_for
+  match:
+  - which location are you applying for
+  kind: text
+  value: null
+  options: []
+  note: Different on every posting. Pick the one this role is in.
+- id: please_share_your_desired_compensation
+  match:
+  - please share your desired compensation
+  kind: text
+  value: null
+  options: []
+  note: Your number, not one I should invent. Set it per posting.
+- id: additional_information
+  match:
+  - additional information
+  kind: textarea
+  value: null
+  options: []
+  note: Optional. Leave empty unless you have something specific to add.
+- id: are_you_eligible_to_work_in_the_united_states
+  match:
+  - are you eligible to work in the united states
+  kind: select
+  value: 'Yes'
+  options: []
+  note: ''
+- id: are_you_a_us_citizen_a_lawful_permanent_resident
+  match:
+  - are you a us citizen a lawful permanent resident of the united states or a protected
+    individual
+  - are you a us citizen a lawful permanent resident of the united states green card
+    holder an asylee a refugee or temporary resident under the 1986 legalization program
+  kind: select
+  value: 'No'
+  options: []
+  note: F-1 student. Work authorization is through CPT.
+- id: are_you_a_national_citizen_or_permanent_resident
+  match:
+  - are you a national citizen or permanent resident of cuba iran north korea syria
+    or any other country subject to us export controls
+  - are you a national citizen or permanent resident of cuba iran north korea sudan
+    syria or crimea region of ukraine
+  kind: select
+  value: 'No'
+  options: []
+  note: ''
+- id: are_you_physically_able_to_perform_the_functions
+  match:
+  - are you physically able to perform the functions of the job for which you are
+    applying with or without reasonable accommodation
+  - are you physically able to perform the functions of the job for which you are
+    applying
+  kind: select
+  value: 'Yes'
+  options: []
+  note: ''
+- id: do_you_have_experience_using_python_matlab_or_a_
+  match:
+  - do you have experience using python matlab or a comparable programming language
+  kind: select
+  value: 'Yes'
+  options: []
+  note: ''
+- id: website
+  match:
+  - website
+  kind: text
+  value: https://harshitwandhare.com
+  options: []
+  note: ''
+- id: do_you_have_hands_on_experience_using_ansys_for_
+  match:
+  - do you have hands on experience using ansys for an academic research or professional
+    project
+  - do you have hands on experience using ansys for an academic research or engineering
+    project
+  kind: select
+  value: 'No'
+  options: []
+  note: ''
+- id: do_you_now_have_or_have_you_ever_had_nrc_enforce
+  match:
+  - do you now have or have you ever had nrc enforcement action or performed work
+    at a nuclear facility where you were denied unescorted access
+  - do you now have or have you ever had nrc enforcement action or pending enforcement
+    action against you
+  kind: select
+  value: 'No'
+  options: []
+  note: ''
+- id: have_you_ever_been_denied_access_to_a_nuclear_po
+  match:
+  - have you ever been denied access to a nuclear power facility
+  kind: select
+  value: 'No'
+  options: []
+  note: ''
+- id: what_is_your_total_compensation_requirement_base
+  match:
+  - what is your total compensation requirement base bonus incentives
+  kind: text
+  value: null
+  options: []
+  note: Your number, not one I should invent.
+- id: in_1_3_sentences_tell_us_about_one_thing_tri_is_
+  match:
+  - in 1 3 sentences tell us about one thing tri is working on that you find most
+    interesting and why
+  - in 1 3 sentences tell us about one thing tri is working on that you find exciting
+  kind: textarea
+  value: null
+  options: []
+  note: Company-specific. Write it yourself, or ask me for a draft.
+- id: do_you_have_hands_on_experience_integrating_or_t
+  match:
+  - do you have hands on experience integrating or testing a sensor or actuator on
+    a robot or mechatronic system
+  - do you have hands on experience integrating or testing a sensor or actuator
+  kind: select
+  value: null
+  options: []
+  note: I will not guess this. Answer it from what you have actually built.
+- id: until_such_time_as_current_restrictions_are_lift
+  match:
+  - until such time as current restrictions are lifted
+  kind: select
+  value: null
+  options: []
+  note: Depends on an earlier answer on that form. Yours.
+- id: twitter_url
+  match:
+  - twitter url
+  kind: text
+  value: null
+  options: []
+  note: No account.
+- id: other_website
+  match:
+  - other website
+  kind: text
+  value: null
+  options: []
+  note: Depends on an earlier answer on the form.
+- id: as_part_of_our_interview_process_documentation_i
+  match:
+  - as part of our interview process documentation including proof of citizenship
+    and nda signature will be required as a condition of employment for any and or
+    all of the above questions answered
+  kind: select
+  value: null
+  options: []
+  note: An acknowledgement tied to the answers above it. Read it and tick it yourself.
+- id: location
+  match:
+  - current location
+  - where are you based
+  - your location
+  - home location
+  kind: text
+  value: Richardson, TX
+  options:
+  - Richardson, TX
+  - Richardson
+  note: derived from profile.yaml
+- id: link_website
+  match:
+  - website
+  - website url
+  kind: text
+  value: https://harshitwandhare.com
+  options: []
+  note: derived from profile.yaml
+- id: link_github
+  match:
+  - github
+  - github url
+  kind: text
+  value: https://github.com/harshitwandhare
+  options: []
+  note: derived from profile.yaml
+- id: link_linkedin
+  match:
+  - linkedin
+  - linkedin url
+  kind: text
+  value: https://linkedin.com/in/harshit-wandhare
+  options: []
+  note: derived from profile.yaml
+- id: employer_1
+  match:
+  - employer
+  - company
+  - company name
+  - current company
+  - organization
+  kind: text
+  value: UT Dallas Office of Information Technology
+  options: []
+  note: derived from profile.yaml
+- id: job_title_1
+  match:
+  - job title
+  - position title
+  - current title
+  - job role
+  - your title
+  kind: text
+  value: Student Assistant, Identity and Access Management
+  options: []
+  note: derived from profile.yaml
+- id: job_location_1
+  match:
+  - company location
+  - employer location
+  - job location
+  kind: text
+  value: Richardson, TX
+  options: []
+  note: derived from profile.yaml
+- id: job_start_month_1
+  match:
+  - employment start date month
+  - from month
+  - start month
+  kind: select
+  value: August
+  options: []
+  note: derived from profile.yaml
+- id: job_start_year_1
+  match:
+  - employment start date year
+  - from year
+  - start year
+  kind: text
+  value: '2026'
+  options: []
+  note: derived from profile.yaml
+- id: job_start_1
+  match:
+  - employment start date
+  - date started
+  - employed from
+  kind: date
+  value: '2026-08-01'
+  options:
+  - '2026-08-01'
+  - 08/2026
+  - 08/01/2026
+  - August 2026
+  note: derived from profile.yaml
+- id: job_current_1
+  match:
+  - i currently work here
+  - currently work here
+  - current job
+  kind: checkbox
+  value: 'Yes'
+  options:
+  - 'Yes'
+  - 'No'
+  note: derived from profile.yaml
+- id: job_description_1
+  match:
+  - role description
+  - job description
+  - responsibilities
+  kind: textarea
+  value: Design and maintain RBAC role hierarchies and primary-permission mappings
+    governing access across university-wide enterprise systems.
+  options: []
+  note: derived from profile.yaml
+- id: employer_2
+  match:
+  - employer 2
+  - employer 2
+  - employer 2
+  - employer 2
+  - company 2
+  - company 2
+  - company 2
+  - company 2
+  - company name 2
+  - company name 2
+  - company name 2
+  - company name 2
+  - current company 2
+  - current company 2
+  - current company 2
+  - current company 2
+  - organization 2
+  - organization 2
+  - organization 2
+  - organization 2
+  kind: text
+  value: Yosemite Crew (DuneXploration UG)
+  options: []
+  note: derived from profile.yaml
+- id: job_title_2
+  match:
+  - job title 2
+  - job title 2
+  - job title 2
+  - job title 2
+  - position title 2
+  - position title 2
+  - position title 2
+  - position title 2
+  - current title 2
+  - current title 2
+  - current title 2
+  - current title 2
+  - job role 2
+  - job role 2
+  - job role 2
+  - job role 2
+  - your title 2
+  - your title 2
+  - your title 2
+  - your title 2
+  kind: text
+  value: Product Engineer
+  options: []
+  note: derived from profile.yaml
+- id: job_location_2
+  match:
+  - company location 2
+  - company location 2
+  - company location 2
+  - company location 2
+  - employer location 2
+  - employer location 2
+  - employer location 2
+  - employer location 2
+  - job location 2
+  - job location 2
+  - job location 2
+  - job location 2
+  kind: text
+  value: Remote (Mainz, Germany)
+  options: []
+  note: derived from profile.yaml
+- id: job_start_month_2
+  match:
+  - employment start date month 2
+  - employment start date month 2
+  - employment start date month 2
+  - employment start date month 2
+  - from month 2
+  - from month 2
+  - from month 2
+  - from month 2
+  - start month 2
+  - start month 2
+  - start month 2
+  - start month 2
+  kind: select
+  value: October
+  options: []
+  note: derived from profile.yaml
+- id: job_start_year_2
+  match:
+  - employment start date year 2
+  - employment start date year 2
+  - employment start date year 2
+  - employment start date year 2
+  - from year 2
+  - from year 2
+  - from year 2
+  - from year 2
+  - start year 2
+  - start year 2
+  - start year 2
+  - start year 2
+  kind: text
+  value: '2025'
+  options: []
+  note: derived from profile.yaml
+- id: job_start_2
+  match:
+  - employment start date 2
+  - employment start date 2
+  - employment start date 2
+  - employment start date 2
+  - date started 2
+  - date started 2
+  - date started 2
+  - date started 2
+  - employed from 2
+  - employed from 2
+  - employed from 2
+  - employed from 2
+  kind: date
+  value: '2025-10-01'
+  options:
+  - '2025-10-01'
+  - 10/2025
+  - 10/01/2025
+  - October 2025
+  note: derived from profile.yaml
+- id: job_end_month_2
+  match:
+  - employment end date month 2
+  - employment end date month 2
+  - employment end date month 2
+  - employment end date month 2
+  - to month 2
+  - to month 2
+  - to month 2
+  - to month 2
+  - end month 2
+  - end month 2
+  - end month 2
+  - end month 2
+  kind: select
+  value: July
+  options: []
+  note: derived from profile.yaml
+- id: job_end_year_2
+  match:
+  - employment end date year 2
+  - employment end date year 2
+  - employment end date year 2
+  - employment end date year 2
+  - to year 2
+  - to year 2
+  - to year 2
+  - to year 2
+  - end year 2
+  - end year 2
+  - end year 2
+  - end year 2
+  kind: text
+  value: '2026'
+  options: []
+  note: derived from profile.yaml
+- id: job_end_2
+  match:
+  - employment end date 2
+  - employment end date 2
+  - employment end date 2
+  - employment end date 2
+  - date ended 2
+  - date ended 2
+  - date ended 2
+  - date ended 2
+  - employed until 2
+  - employed until 2
+  - employed until 2
+  - employed until 2
+  kind: date
+  value: '2026-07-01'
+  options:
+  - '2026-07-01'
+  - 07/2026
+  - 07/01/2026
+  - July 2026
+  note: derived from profile.yaml
+- id: job_current_2
+  match:
+  - i currently work here 2
+  - i currently work here 2
+  - i currently work here 2
+  - i currently work here 2
+  - currently work here 2
+  - currently work here 2
+  - currently work here 2
+  - currently work here 2
+  - current job 2
+  - current job 2
+  - current job 2
+  - current job 2
+  kind: radio
+  value: 'No'
+  options:
+  - 'Yes'
+  - 'No'
+  note: derived from profile.yaml
+- id: job_description_2
+  match:
+  - role description 2
+  - role description 2
+  - role description 2
+  - role description 2
+  - job description 2
+  - job description 2
+  - job description 2
+  - job description 2
+  - responsibilities 2
+  - responsibilities 2
+  - responsibilities 2
+  - responsibilities 2
+  kind: textarea
+  value: Owned the full stack of an open-source animal-health platform, covering a
+    practice-management web app for veterinary clinics, a consumer mobile app for
+    pet owners, and a developer portal with a plugin ecosystem. 1,394 commits.
+  options: []
+  note: derived from profile.yaml
+- id: employer_3
+  match:
+  - employer 3
+  - employer 3
+  - employer 3
+  - employer 3
+  - company 3
+  - company 3
+  - company 3
+  - company 3
+  - company name 3
+  - company name 3
+  - company name 3
+  - company name 3
+  - current company 3
+  - current company 3
+  - current company 3
+  - current company 3
+  - organization 3
+  - organization 3
+  - organization 3
+  - organization 3
+  kind: text
+  value: Reliance Jio Platforms Limited
+  options: []
+  note: derived from profile.yaml
+- id: job_title_3
+  match:
+  - job title 3
+  - job title 3
+  - job title 3
+  - job title 3
+  - position title 3
+  - position title 3
+  - position title 3
+  - position title 3
+  - current title 3
+  - current title 3
+  - current title 3
+  - current title 3
+  - job role 3
+  - job role 3
+  - job role 3
+  - job role 3
+  - your title 3
+  - your title 3
+  - your title 3
+  - your title 3
+  kind: text
+  value: Software Development Engineer I
+  options: []
+  note: derived from profile.yaml
+- id: job_location_3
+  match:
+  - company location 3
+  - company location 3
+  - company location 3
+  - company location 3
+  - employer location 3
+  - employer location 3
+  - employer location 3
+  - employer location 3
+  - job location 3
+  - job location 3
+  - job location 3
+  - job location 3
+  kind: text
+  value: Navi Mumbai, India
+  options: []
+  note: derived from profile.yaml
+- id: job_start_month_3
+  match:
+  - employment start date month 3
+  - employment start date month 3
+  - employment start date month 3
+  - employment start date month 3
+  - from month 3
+  - from month 3
+  - from month 3
+  - from month 3
+  - start month 3
+  - start month 3
+  - start month 3
+  - start month 3
+  kind: select
+  value: October
+  options: []
+  note: derived from profile.yaml
+- id: job_start_year_3
+  match:
+  - employment start date year 3
+  - employment start date year 3
+  - employment start date year 3
+  - employment start date year 3
+  - from year 3
+  - from year 3
+  - from year 3
+  - from year 3
+  - start year 3
+  - start year 3
+  - start year 3
+  - start year 3
+  kind: text
+  value: '2023'
+  options: []
+  note: derived from profile.yaml
+- id: job_start_3
+  match:
+  - employment start date 3
+  - employment start date 3
+  - employment start date 3
+  - employment start date 3
+  - date started 3
+  - date started 3
+  - date started 3
+  - date started 3
+  - employed from 3
+  - employed from 3
+  - employed from 3
+  - employed from 3
+  kind: date
+  value: '2023-10-01'
+  options:
+  - '2023-10-01'
+  - 10/2023
+  - 10/01/2023
+  - October 2023
+  note: derived from profile.yaml
+- id: job_end_month_3
+  match:
+  - employment end date month 3
+  - employment end date month 3
+  - employment end date month 3
+  - employment end date month 3
+  - to month 3
+  - to month 3
+  - to month 3
+  - to month 3
+  - end month 3
+  - end month 3
+  - end month 3
+  - end month 3
+  kind: select
+  value: September
+  options: []
+  note: derived from profile.yaml
+- id: job_end_year_3
+  match:
+  - employment end date year 3
+  - employment end date year 3
+  - employment end date year 3
+  - employment end date year 3
+  - to year 3
+  - to year 3
+  - to year 3
+  - to year 3
+  - end year 3
+  - end year 3
+  - end year 3
+  - end year 3
+  kind: text
+  value: '2025'
+  options: []
+  note: derived from profile.yaml
+- id: job_end_3
+  match:
+  - employment end date 3
+  - employment end date 3
+  - employment end date 3
+  - employment end date 3
+  - date ended 3
+  - date ended 3
+  - date ended 3
+  - date ended 3
+  - employed until 3
+  - employed until 3
+  - employed until 3
+  - employed until 3
+  kind: date
+  value: '2025-09-01'
+  options:
+  - '2025-09-01'
+  - 09/2025
+  - 09/01/2025
+  - September 2025
+  note: derived from profile.yaml
+- id: job_current_3
+  match:
+  - i currently work here 3
+  - i currently work here 3
+  - i currently work here 3
+  - i currently work here 3
+  - currently work here 3
+  - currently work here 3
+  - currently work here 3
+  - currently work here 3
+  - current job 3
+  - current job 3
+  - current job 3
+  - current job 3
+  kind: radio
+  value: 'No'
+  options:
+  - 'Yes'
+  - 'No'
+  note: derived from profile.yaml
+- id: job_description_3
+  match:
+  - role description 3
+  - role description 3
+  - role description 3
+  - role description 3
+  - job description 3
+  - job description 3
+  - job description 3
+  - job description 3
+  - responsibilities 3
+  - responsibilities 3
+  - responsibilities 3
+  - responsibilities 3
+  kind: textarea
+  value: Earned an A* annual rating, the firm's highest performance category.
+  options: []
+  note: derived from profile.yaml
+- id: employer_4
+  match:
+  - employer 4
+  - employer 4
+  - employer 4
+  - employer 4
+  - company 4
+  - company 4
+  - company 4
+  - company 4
+  - company name 4
+  - company name 4
+  - company name 4
+  - company name 4
+  - current company 4
+  - current company 4
+  - current company 4
+  - current company 4
+  - organization 4
+  - organization 4
+  - organization 4
+  - organization 4
+  kind: text
+  value: Vidyalankar Group of Educational Institutes
+  options: []
+  note: derived from profile.yaml
+- id: job_title_4
+  match:
+  - job title 4
+  - job title 4
+  - job title 4
+  - job title 4
+  - position title 4
+  - position title 4
+  - position title 4
+  - position title 4
+  - current title 4
+  - current title 4
+  - current title 4
+  - current title 4
+  - job role 4
+  - job role 4
+  - job role 4
+  - job role 4
+  - your title 4
+  - your title 4
+  - your title 4
+  - your title 4
+  kind: text
+  value: Graphic Designer (part-time)
+  options: []
+  note: derived from profile.yaml
+- id: job_location_4
+  match:
+  - company location 4
+  - company location 4
+  - company location 4
+  - company location 4
+  - employer location 4
+  - employer location 4
+  - employer location 4
+  - employer location 4
+  - job location 4
+  - job location 4
+  - job location 4
+  - job location 4
+  kind: text
+  value: Mumbai, India
+  options: []
+  note: derived from profile.yaml
+- id: job_start_month_4
+  match:
+  - employment start date month 4
+  - employment start date month 4
+  - employment start date month 4
+  - employment start date month 4
+  - from month 4
+  - from month 4
+  - from month 4
+  - from month 4
+  - start month 4
+  - start month 4
+  - start month 4
+  - start month 4
+  kind: select
+  value: December
+  options: []
+  note: derived from profile.yaml
+- id: job_start_year_4
+  match:
+  - employment start date year 4
+  - employment start date year 4
+  - employment start date year 4
+  - employment start date year 4
+  - from year 4
+  - from year 4
+  - from year 4
+  - from year 4
+  - start year 4
+  - start year 4
+  - start year 4
+  - start year 4
+  kind: text
+  value: '2021'
+  options: []
+  note: derived from profile.yaml
+- id: job_start_4
+  match:
+  - employment start date 4
+  - employment start date 4
+  - employment start date 4
+  - employment start date 4
+  - date started 4
+  - date started 4
+  - date started 4
+  - date started 4
+  - employed from 4
+  - employed from 4
+  - employed from 4
+  - employed from 4
+  kind: date
+  value: '2021-12-01'
+  options:
+  - '2021-12-01'
+  - 12/2021
+  - 12/01/2021
+  - December 2021
+  note: derived from profile.yaml
+- id: job_end_month_4
+  match:
+  - employment end date month 4
+  - employment end date month 4
+  - employment end date month 4
+  - employment end date month 4
+  - to month 4
+  - to month 4
+  - to month 4
+  - to month 4
+  - end month 4
+  - end month 4
+  - end month 4
+  - end month 4
+  kind: select
+  value: April
+  options: []
+  note: derived from profile.yaml
+- id: job_end_year_4
+  match:
+  - employment end date year 4
+  - employment end date year 4
+  - employment end date year 4
+  - employment end date year 4
+  - to year 4
+  - to year 4
+  - to year 4
+  - to year 4
+  - end year 4
+  - end year 4
+  - end year 4
+  - end year 4
+  kind: text
+  value: '2022'
+  options: []
+  note: derived from profile.yaml
+- id: job_end_4
+  match:
+  - employment end date 4
+  - employment end date 4
+  - employment end date 4
+  - employment end date 4
+  - date ended 4
+  - date ended 4
+  - date ended 4
+  - date ended 4
+  - employed until 4
+  - employed until 4
+  - employed until 4
+  - employed until 4
+  kind: date
+  value: '2022-04-01'
+  options:
+  - '2022-04-01'
+  - 04/2022
+  - 04/01/2022
+  - April 2022
+  note: derived from profile.yaml
+- id: job_current_4
+  match:
+  - i currently work here 4
+  - i currently work here 4
+  - i currently work here 4
+  - i currently work here 4
+  - currently work here 4
+  - currently work here 4
+  - currently work here 4
+  - currently work here 4
+  - current job 4
+  - current job 4
+  - current job 4
+  - current job 4
+  kind: radio
+  value: 'No'
+  options:
+  - 'Yes'
+  - 'No'
+  note: derived from profile.yaml
+- id: job_description_4
+  match:
+  - role description 4
+  - role description 4
+  - role description 4
+  - role description 4
+  - job description 4
+  - job description 4
+  - job description 4
+  - job description 4
+  - responsibilities 4
+  - responsibilities 4
+  - responsibilities 4
+  - responsibilities 4
+  kind: textarea
+  value: Produced 100+ marketing pieces, templates and the annual admissions brochure
+    on deadline.
+  options: []
+  note: derived from profile.yaml
+- id: school_1
+  match:
+  - school
+  - university
+  - college
+  - institution
+  - school name
+  kind: text
+  value: The University of Texas at Dallas
+  options: []
+  note: derived from profile.yaml
+- id: degree_type_1
+  match:
+  - degree
+  - degree type
+  - degree level
+  - level of education
+  kind: select
+  value: Master's Degree
+  options:
+  - Master's Degree
+  - Masters
+  - Master
+  - Master of Science
+  - MS
+  - Graduate Degree
+  note: derived from profile.yaml
+- id: field_of_study_1
+  match:
+  - field of study
+  - discipline
+  - major
+  - course
+  - concentration
+  kind: text
+  value: Computer Science
+  options:
+  - Computer Science
+  - Computer Science (CS)
+  note: derived from profile.yaml
+- id: degree_title_1
+  match:
+  - degree name
+  - qualification
+  - degree earned
+  kind: text
+  value: Master of Science in Computer Science (Intelligent Systems track)
+  options: []
+  note: derived from profile.yaml
+- id: school_location_1
+  match:
+  - school location
+  - university location
+  kind: text
+  value: Richardson, TX
+  options: []
+  note: derived from profile.yaml
+- id: education_start_month_1
+  match:
+  - education start date month
+  kind: select
+  value: August
+  options: []
+  note: derived from profile.yaml
+- id: education_start_year_1
+  match:
+  - education start date year
+  kind: text
+  value: '2026'
+  options: []
+  note: derived from profile.yaml
+- id: education_end_month_1
+  match:
+  - education end date month
+  - graduation month
+  kind: select
+  value: May
+  options: []
+  note: derived from profile.yaml
+- id: education_end_year_1
+  match:
+  - education end date year
+  - graduation year
+  kind: text
+  value: '2028'
+  options: []
+  note: derived from profile.yaml
+- id: graduation_date_1
+  match:
+  - graduation date
+  - expected graduation
+  - anticipated graduation
+  - date of graduation
+  kind: date
+  value: '2028-05-01'
+  options:
+  - '2028-05-01'
+  - 05/2028
+  - 05/01/2028
+  - May 2028
+  note: derived from profile.yaml
+- id: school_2
+  match:
+  - school 2
+  - school 2
+  - school 2
+  - school 2
+  - university 2
+  - university 2
+  - university 2
+  - university 2
+  - college 2
+  - college 2
+  - college 2
+  - college 2
+  - institution 2
+  - institution 2
+  - institution 2
+  - institution 2
+  - school name 2
+  - school name 2
+  - school name 2
+  - school name 2
+  kind: text
+  value: University of Mumbai (Vidyalankar Institute of Technology)
+  options: []
+  note: derived from profile.yaml
+- id: degree_type_2
+  match:
+  - degree 2
+  - degree 2
+  - degree 2
+  - degree 2
+  - degree type 2
+  - degree type 2
+  - degree type 2
+  - degree type 2
+  - degree level 2
+  - degree level 2
+  - degree level 2
+  - degree level 2
+  - level of education 2
+  - level of education 2
+  - level of education 2
+  - level of education 2
+  kind: select
+  value: Bachelor's Degree
+  options:
+  - Bachelor's Degree
+  - Bachelors
+  - Bachelor
+  - BS
+  - BE
+  - Undergraduate Degree
+  note: derived from profile.yaml
+- id: field_of_study_2
+  match:
+  - field of study 2
+  - field of study 2
+  - field of study 2
+  - field of study 2
+  - discipline 2
+  - discipline 2
+  - discipline 2
+  - discipline 2
+  - major 2
+  - major 2
+  - major 2
+  - major 2
+  - course 2
+  - course 2
+  - course 2
+  - course 2
+  - concentration 2
+  - concentration 2
+  - concentration 2
+  - concentration 2
+  kind: text
+  value: Computer Engineering
+  options: []
+  note: derived from profile.yaml
+- id: degree_title_2
+  match:
+  - degree name 2
+  - degree name 2
+  - degree name 2
+  - degree name 2
+  - qualification 2
+  - qualification 2
+  - qualification 2
+  - qualification 2
+  - degree earned 2
+  - degree earned 2
+  - degree earned 2
+  - degree earned 2
+  kind: text
+  value: Bachelor of Engineering in Computer Engineering
+  options: []
+  note: derived from profile.yaml
+- id: school_location_2
+  match:
+  - school location 2
+  - school location 2
+  - school location 2
+  - school location 2
+  - university location 2
+  - university location 2
+  - university location 2
+  - university location 2
+  kind: text
+  value: Mumbai, India
+  options: []
+  note: derived from profile.yaml
+- id: education_start_month_2
+  match:
+  - education start date month 2
+  - education start date month 2
+  - education start date month 2
+  - education start date month 2
+  kind: select
+  value: August
+  options: []
+  note: derived from profile.yaml
+- id: education_start_year_2
+  match:
+  - education start date year 2
+  - education start date year 2
+  - education start date year 2
+  - education start date year 2
+  kind: text
+  value: '2019'
+  options: []
+  note: derived from profile.yaml
+- id: education_end_month_2
+  match:
+  - education end date month 2
+  - education end date month 2
+  - education end date month 2
+  - education end date month 2
+  - graduation month 2
+  - graduation month 2
+  - graduation month 2
+  - graduation month 2
+  kind: select
+  value: May
+  options: []
+  note: derived from profile.yaml
+- id: education_end_year_2
+  match:
+  - education end date year 2
+  - education end date year 2
+  - education end date year 2
+  - education end date year 2
+  - graduation year 2
+  - graduation year 2
+  - graduation year 2
+  - graduation year 2
+  kind: text
+  value: '2023'
+  options: []
+  note: derived from profile.yaml
+- id: graduation_date_2
+  match:
+  - graduation date 2
+  - graduation date 2
+  - graduation date 2
+  - graduation date 2
+  - expected graduation 2
+  - expected graduation 2
+  - expected graduation 2
+  - expected graduation 2
+  - anticipated graduation 2
+  - anticipated graduation 2
+  - anticipated graduation 2
+  - anticipated graduation 2
+  - date of graduation 2
+  - date of graduation 2
+  - date of graduation 2
+  - date of graduation 2
+  kind: date
+  value: '2023-05-01'
+  options:
+  - '2023-05-01'
+  - 05/2023
+  - 05/01/2023
+  - May 2023
+  note: derived from profile.yaml
+- id: undergraduate_gpa
+  match:
+  - undergraduate gpa
+  - bachelors gpa
+  - undergrad gpa
+  - cgpa
+  kind: text
+  value: 9.53 / 10.0
+  options: []
+  note: Bachelor of Engineering, University of Mumbai.
+- id: address_line_2
+  match:
+  - address line 2
+  - apartment
+  - apt
+  - unit
+  - suite
+  - address 2
+  kind: text
+  value: '6310'
+  options:
+  - '6310'
+  - Apt 6310
+  - '#6310'
+  note: ''
+- id: mailing_address
+  match:
+  - mailing address
+  - full address
+  - current address
+  - home address
+  - permanent address
+  - residential address
+  - address
+  kind: text
+  value: 955 W President George Bush Hwy Apt 6310, Richardson, TX 75080
+  options: []
+  note: ''
+- id: headline
+  match:
+  - headline
+  - professional headline
+  - tagline
+  - one line about you
+  kind: text
+  value: MS Computer Science @ UT Dallas (Intelligent Systems, May 2028) - Full-Stack
+    and AI/ML Software Engineer
+  options: []
+  note: derived from profile.yaml
+- id: summary
+  match:
+  - summary
+  - professional summary
+  - about you
+  - tell us about yourself
+  - bio
+  kind: textarea
+  value: Software engineer with nearly 3 years building web, mobile and backend products
+    in production. Shipped modules serving 100K+ monthly active users at Reliance
+    Jio and earned the firm's highest performance rating. Owned the full stack of
+    an open-source animal-health platform, including a React Native app shipped to
+    both app stores and third-party lab integrations. 45 merged pull requests into
+    AWS, Google, Anthropic, NVIDIA and Linux Foundation repositories, 38 of them in
+    agent orchestration frameworks. MS CS at UT Dallas, Intelligent Systems track,
+    graduating May 2028, seeking a Summer 2027 software or machine learning engineering
+    internship.
+  options: []
+  note: derived from profile.yaml
+- id: cover_letter
+  match:
+  - cover letter
+  kind: textarea
+  value: null
+  options: []
+  note: 'Written per posting, not stored. Ask for a draft, or run: job-sentinel resume
+    cover'
+- id: county
+  match:
+  - county
+  kind: text
+  value: Dallas
+  options: []
+  note: ''
+- id: date_available
+  match:
+  - date available
+  kind: date
+  value: '2027-05-17'
+  options: []
+  note: Spring 2027 finals end May 14.
+- id: desired_pay
+  match:
+  - desired pay
+  kind: text
+  value: null
+  options: []
+  note: Your number, not one I should invent. Set it per posting.
+- id: countryunited_states
+  match:
+  - countryunited states
+  kind: select
+  value: United States
+  options: []
+  note: That form runs the question and its answer together in one label.
+- id: disability_status
+  match:
+  - disability status
+  - voluntary self identification of disability
+  - disability
+  - do you have a disability
+  - form cc 305
+  - cc305
+  kind: select
+  value: No, I do not have a disability and have not had one in the past
+  options:
+  - No, I do not have a disability and have not had one in the past
+  - No, I don't have a disability and have not had one in the past
+  - No, I do not have a disability
+  - No, I don't have a disability
+  - I do not have a disability and have not had one in the past
+  - 'No'
+  - I don't have a disability
+  - No disability
+  - I do not wish to answer
+  - Decline to self-identify
+  note: Form CC-305. His answer, given 2026-12-06.
+- id: veteran_status
+  match:
+  - veteran status
+  - protected veteran
+  - are you a veteran
+  - military service
+  - veteran
+  - vevraa
+  kind: select
+  value: I am not a protected veteran
+  options:
+  - I am not a protected veteran
+  - I AM NOT a protected veteran
+  - I am not a protected veteran as defined by VEVRAA
+  - Not a protected veteran
+  - No, I am not a protected veteran
+  - 'No'
+  - I am not a veteran
+  - Not a veteran
+  - No, I am not a veteran
+  - I am NOT a protected veteran
+  - Decline to self-identify
+  note: 'Never served in the US armed forces. Options are true answers only: a false
+    one would be picked on a form that offers it first.'
+- id: gender
+  match:
+  - gender
+  - gender identity
+  - what is your gender
+  - sex
+  kind: select
+  value: Male
+  options:
+  - Male
+  - Man
+  - M
+  - Decline to self-identify
+  - I don't wish to answer
+  note: ''
+- id: hispanic_latino
+  match:
+  - hispanic
+  - hispanic or latino
+  - are you hispanic latino
+  - ethnicity hispanic
+  kind: select
+  value: 'No'
+  options:
+  - 'No'
+  - Not Hispanic or Latino
+  - No, not Hispanic or Latino
+  - I am not Hispanic or Latino
+  note: ''
+- id: race_ethnicity
+  match:
+  - race
+  - ethnicity
+  - race ethnicity
+  - racial
+  - ethnic background
+  - race and ethnicity
+  kind: select
+  value: Asian
+  options:
+  - Asian
+  - Asian (Not Hispanic or Latino)
+  - Asian (Not Hispanic or Latino) (United States of America)
+  - Asian - Not Hispanic or Latino
+  - Asian/Pacific Islander
+  - Asian (Not Hispanic or Latino) (Not Hispanic or Latino)
+  - Decline to self-identify
+  note: ''
+- id: lgbtq_status
+  match:
+  - lgbtq
+  - lesbian gay bisexual
+  - sexual orientation
+  - do you identify as lgbtq
+  kind: select
+  value: I don't wish to answer
+  options:
+  - I don't wish to answer
+  - I do not wish to answer
+  - Prefer not to say
+  - Decline to self identify
+  - I don't want to answer
+  note: He has not said either way, so this picks the form's own decline option.
+- id: when_are_you_available_for_full_time_work
+  match:
+  - when are you available for full time work
+  kind: text
+  value: May 17, 2027
+  options: []
+  note: Spring 2027 finals end May 14. Returning to UTD in August 2027.
+- id: shield_ai_provides_technology_services_and_suppo
+  match:
+  - shield ai provides technology services and support to the united states military
+  kind: radio
+  value: 'Yes'
+  options: []
+  note: You applied to a defence company deliberately. Change it if that is wrong.
+- id: if_yes_what_partnership_program_are_you_working_
+  match:
+  - if yes what partnership program are you working with
+  kind: radio
+  value: null
+  options: []
+  note: A military-transition programme question. Not applicable, and the form offers
+    no N/A.
+- id: student_group_club_membership
+  match:
+  - student group club membership
+  kind: checkbox
+  value: null
+  options: []
+  note: I will not claim a club membership for you. Tick any that are true.
+- id: export_control_status
+  match:
+  - this position may require access to information and technology that is subject
+  - are you a us person for export control
+  - export control status
+  - itar status
+  - us person status
+  kind: radio
+  value: Other
+  options:
+  - Other
+  - Other (Please specify)
+  - None of the above
+  note: 'F-1 student: not a citizen, not a permanent resident, not a protected individual.'
+- id: office_preference
+  match:
+  - preferred work location
+  - office location preference
+  - which office
+  - preferred office
+  - work location preference
+  - location preference
+  kind: checkbox
+  value: Dallas, Texas
+  options:
+  - Dallas, Texas
+  - Dallas, TX
+  - Frisco, TX
+  - Richardson, TX
+  - Austin, TX
+  - Texas
+  - Remote
+  - Hybrid
+  - San Francisco, CA
+  - Seattle, WA
+  - New York, NY
+  - San Diego, CA
+  - Boston, Massachusetts
+  - Arlington, VA
+  note: Nearest first from Richardson. The filler takes the first one a form offers.
+- id: relocate_offices
+  match:
+  - offices to relocate to
+  - office s to relocate to
+  - willing to relocate to
+  - relocation preference
+  kind: checkbox
+  value: Dallas, Texas
+  options:
+  - Dallas, Texas
+  - Dallas, TX
+  - Frisco, TX
+  - Richardson, TX
+  - Austin, TX
+  - Texas
+  - Remote
+  - Hybrid
+  - San Francisco, CA
+  - Seattle, WA
+  - New York, NY
+  - San Diego, CA
+  - Boston, Massachusetts
+  - Arlington, VA
+  note: Nearest first from Richardson.
+- id: ai_experience
+  match:
+  - experience with ai
+  - ai experience
+  - experience with machine learning
+  - machine learning experience
+  - describe your ai
+  - tell us about your ai
+  - experience with llm
+  - experience with generative ai
+  - ai ml experience
+  kind: textarea
+  value: 'Most of my AI work is in agent orchestration. I have 38 merged pull requests
+    in agent frameworks maintained by AWS, Google, Anthropic and NVIDIA, covering
+    tool calling, streaming and task lifecycle handling. I also build with models
+    rather than train them: my job-search platform runs a pluggable LLM layer over
+    Ollama and OpenAI-compatible providers, with sentence-transformer embeddings for
+    semantic matching between a profile and a posting, and a grounded chat surface
+    over local data. At UT Dallas I am on the Intelligent Systems track, with coursework
+    in machine learning, deep learning and artificial intelligence.'
+  options: []
+  note: Agent orchestration and building with models. Never claims training or fine-tuning.
+- id: notable_project
+  match:
+  - tell us about a project
+  - describe a project
+  - favourite project
+  - favorite project
+  - most proud of
+  - proudest project
+  - technical project
+  - project you are proud of
+  - technical accomplishments
+  kind: textarea
+  value: Job Sentinel, an open-source job platform I built and maintain. It scrapes
+    a university portal with Playwright, aggregates seven public job sources, scores
+    each posting against a structured profile with a blend of keyword, semantic and
+    LLM matching, generates a tailored LaTeX resume, and drives a real browser to
+    fill the application form. Python with FastAPI and SQLite, a Next.js front end,
+    and around a thousand tests behind a strict type checker and a coverage gate.
+  options: []
+  note: ''
+- id: strengths
+  match:
+  - your strengths
+  - greatest strength
+  - what are your strengths
+  - why should we hire you
+  - what makes you a good fit
+  kind: textarea
+  value: 'I finish things and I verify them. At Yosemite Crew I took a React Native
+    app from an empty repository to a shipped product on both the App Store and Google
+    Play, and rebuilt 27 modules of the practice-management web app alongside it.
+    I am also comfortable being the one who finds the bug: most of my open-source
+    contributions started as a reproduction case rather than a feature request.'
+  options: []
+  note: ''
+- id: programming_languages
+  match:
+  - programming languages
+  - languages you know
+  - technical skills
+  - which languages
+  - coding languages
+  kind: text
+  value: Python, TypeScript, JavaScript, Java, C++, Rust
+  options: []
+  note: Go is deliberately absent.
+- id: coursework
+  match:
+  - relevant coursework
+  - coursework
+  - courses taken
+  - relevant courses
+  kind: text
+  value: Algorithms, Machine Learning, Deep Learning, Artificial Intelligence, Advanced
+    Web Development
+  options: []
+  note: ''
+- id: signature
+  match:
+  - signature
+  - electronic signature
+  - e signature
+  - digital signature
+  - sign here
+  - type your full name
+  - type your name
+  - please sign
+  - signed by
+  - applicant signature
+  - type full name below
+  kind: text
+  value: Harshit Wandhare
+  options: []
+  note: A typed signature. Nothing is submitted until he presses submit himself.
+- id: signature_date
+  match:
+  - date signed
+  - signature date
+  - today's date
+  - todays date
+  - date of signature
+  kind: text
+  value: ''
+  options: []
+  note: 'Left for him: it must be the day he actually submits, not the day it was
+    filled.'
+- id: certify_true
+  match:
+  - i certify
+  - certify that the information
+  - information provided is true
+  - statements are true
+  - i confirm that the information
+  - attest
+  - declare that the information
+  kind: checkbox
+  value: 'Yes'
+  options:
+  - 'Yes'
+  - I certify
+  - I agree
+  - I accept
+  - Checked
+  - 'true'
+  note: A statement about his own answers, which he reads before submitting.
+- id: acknowledge_terms
+  match:
+  - i acknowledge
+  - i have read and
+  - terms and conditions
+  - privacy policy
+  - i agree to the terms
+  - data processing
+  - privacy notice
+  - gdpr consent
+  - consent to the processing
+  kind: checkbox
+  value: 'Yes'
+  options:
+  - 'Yes'
+  - I agree
+  - I accept
+  - I acknowledge
+  - Accept
+  - Checked
+  note: Agreeing to the employer's terms. Flagged in the overlay so it is never silent.
+- id: marketing_optin
+  match:
+  - email me about
+  - notify me about
+  - subscribe
+  - newsletter
+  - job alerts
+  - similar jobs
+  - marketing
+  - keep me informed
+  - send me updates
+  - talent community
+  - join our talent network
+  kind: checkbox
+  value: null
+  options: []
+  note: Not part of this application. Left unticked unless you want it.
+- id: sponsorship_type
+  match:
+  - what type of sponsorship
+  - type of sponsorship
+  - which sponsorship
+  - kind of sponsorship
+  - sponsorship needed
+  - what visa
+  - visa type
+  - which visa will you need
+  kind: text
+  value: H-1B
+  options:
+  - H-1B
+  - H1B
+  - H-1B visa
+  - H-1B sponsorship
+  - Employment-based visa
+  - Other
+  note: F-1 now. CPT and then OPT cover the internship and the first year after; H-1B
+    after that.
+- id: work_auth_detail
+  match:
+  - describe your work authorization
+  - explain your work authorization
+  - please explain your work authorisation
+  - details of your work authorization
+  - if no please explain
+  - work authorization details
+  kind: textarea
+  value: I am an F-1 student at UT Dallas with CPT authorisation, which covers an
+    internship. After graduating I have 12 months of OPT, plus the 24-month STEM extension
+    because Computer Science is a STEM field. I would need H-1B sponsorship after
+    that.
+  options: []
+  note: ''
+- id: citizenship_country
+  match:
+  - country of citizenship
+  - citizenship
+  - nationality
+  - what is your nationality
+  - country of origin
+  kind: text
+  value: India
+  options:
+  - India
+  - Indian
+  note: ''
+- id: require_visa_now
+  match:
+  - do you currently require sponsorship
+  - require sponsorship now
+  - do you now require sponsorship
+  - sponsorship to begin employment
+  kind: radio
+  value: 'No'
+  options:
+  - 'No'
+  - 'no'
+  note: CPT covers the internship itself. Sponsorship is a later question.
+- id: values_answer
+  match:
+  - values
+  - what do you value
+  - our values
+  - which of our values
+  - values resonate
+  - company values
+  kind: textarea
+  value: 'I care most about work that is verifiable. I would rather ship something
+    smaller that I can prove is correct than something broad that nobody has checked.
+    Most of my open-source contributions started as a reproduction case rather than
+    a feature request, and the projects I am proudest of are the ones with the tests
+    and the receipts to back them up. I also value finishing: taking an app from an
+    empty repository through to a shipped product taught me that the last ten percent
+    is where the real work is.'
+  options: []
+  note: Deliberately about him rather than about one company, so it is reusable and
+    true.
+- id: are_you_a_transitioning_service_member
+  match:
+  - are you a transitioning service member
+  kind: radio
+  value: 'No'
+  options: []
+  note: Never served in any armed forces.
+private:
+- gpa
+- why_this_company
+- twitter
+- other
+- if_you_selected_a_protected_individual_or_other_
+- if_industry_conference_or_other_please_provide_m
+- if_you_selected_other_above_please_specify_below
+- which_location_are_you_applying_for
+- please_share_your_desired_compensation
+- additional_information
+- what_is_your_total_compensation_requirement_base
+- in_1_3_sentences_tell_us_about_one_thing_tri_is_
+- do_you_have_hands_on_experience_integrating_or_t
+- until_such_time_as_current_restrictions_are_lift
+- twitter_url
+- other_website
+- as_part_of_our_interview_process_documentation_i
+- cover_letter
+- desired_pay
+- if_yes_what_partnership_program_are_you_working_
+- student_group_club_membership
+- signature_date
+- marketing_optin
+resume_routing:
+- match:
+  - artificial intelligence
+  - machine learning
+  - applied ai
+  - applied scientist
+  - research scientist
+  - research engineer
+  - agentic
+  - ai agent
+  - nlp
+  - natural language
+  - recommendation
+  - recommender
+  - perception
+  - generative ai
+  - ai infra
+  - ml infrastructure
+  - ml engineer
+  - mlops
+  - genai
+  - llm
+  - deep learning
+  - computer vision
+  - ai infrastructure
+  - data science
+  - data scientist
+  - ai
+  - ml
+  file: master/Harshit_Wandhare_Resume_AI_ML.pdf
+- match:
+  - software engineer
+  - software engineering
+  - firmware
+  - embedded
+  - front end
+  - fullstack
+  - devops
+  - digital engineering
+  - test engineer
+  - verification engineer
+  - quality engineer
+  - cloud engineer
+  - network engineer
+  - solutions engineer
+  - technology intern
+  - it intern
+  - sde
+  - software development
+  - full stack
+  - frontend
+  - backend
+  - forward deployed
+  - product engineer
+  - data engineer
+  - data engineering
+  - security engineer
+  - application security
+  - site reliability
+  - platform engineer
+  - systems engineer
+  - infrastructure engineer
+  - mobile engineer
+  - ios engineer
+  - android engineer
+  - web developer
+  - developer intern
+  - software development intern
+  file: master/Harshit_Wandhare_Resume_SWE.pdf
+resume_default: master/Harshit_Wandhare_Resume_SWE.pdf
+never_claim:
+- Sole engineer at Yosemite Crew. He owned the full stack; another engineer was there.
+- '#1 of 29 contributors, or any commit ranking or star count for Yosemite Crew.'
+- WebAuthn passkeys, TOTP MFA, or leading a SuperTokens migration.
+- Any link to github.com/YosemiteCrew/Yosemite-Crew. Banned 2026-10-13, every link
+  404s.
+- github.com/harshit-yc. The account was deleted.
+- Three years of experience. It is two years ten months.
