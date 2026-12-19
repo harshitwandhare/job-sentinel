@@ -10,8 +10,14 @@ nothing about that is recoverable. A later refactor adding a convenient
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 import pytest
+
+from job_sentinel.core.models import Application, ApplicationStage
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 mcp_server = pytest.importorskip("job_sentinel.mcp_server", reason="the mcp extra is not installed")
 
@@ -273,3 +279,78 @@ def test_resume_for_reports_the_route_and_why() -> None:
 
     # CI has no personal profile, so the file may legitimately be empty.
     assert set(out) == {"file", "reason", "matched", "confident"}
+
+
+# ── the queue the agent works from ──────────────────────────────────────────
+
+
+def _seed_queue(db_path: object, rows: list[tuple[str, str, ApplicationStage]]) -> None:
+    from job_sentinel.db.repository import JobRepository
+
+    repo = JobRepository(db_path)  # type: ignore[arg-type]
+    try:
+        for title, url, stage in rows:
+            repo.create_application(Application(title=title, employer="Acme", url=url, stage=stage))
+    finally:
+        repo.close()
+
+
+@pytest.fixture
+def queue_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    from types import SimpleNamespace
+
+    from job_sentinel.config import settings as settings_module
+
+    db_path = tmp_path / "queue.db"
+    monkeypatch.setattr(settings_module, "get_settings", lambda: SimpleNamespace(db_path=db_path))
+    return db_path
+
+
+def test_the_queue_leaves_out_linkedin_and_anything_not_saved(queue_db: Path) -> None:
+    _seed_queue(
+        queue_db,
+        [
+            ("Backend Intern", "https://boards.greenhouse.io/acme/jobs/1", ApplicationStage.SAVED),
+            ("Data Intern", "https://www.linkedin.com/jobs/view/2", ApplicationStage.SAVED),
+            (
+                "Applied Intern",
+                "https://boards.greenhouse.io/acme/jobs/3",
+                ApplicationStage.APPLIED,
+            ),
+        ],
+    )
+
+    out = json.loads(mcp_server.queue_postings())
+
+    assert [p["title"] for p in out["postings"]] == ["Backend Intern"]
+    assert out["count"] == 1
+
+
+def test_the_queue_puts_employer_boards_ahead_of_listing_sites(queue_db: Path) -> None:
+    # The listing site is the newest row, so it would lead if nothing sorted it.
+    _seed_queue(
+        queue_db,
+        [
+            ("Employer Role", "https://jobs.lever.co/acme/1", ApplicationStage.SAVED),
+            ("Listing Role", "https://www.indeed.com/viewjob?jk=1", ApplicationStage.SAVED),
+        ],
+    )
+
+    out = json.loads(mcp_server.queue_postings())
+
+    assert [p["title"] for p in out["postings"]] == ["Employer Role", "Listing Role"]
+
+
+def test_the_queue_honours_the_limit(queue_db: Path) -> None:
+    _seed_queue(
+        queue_db,
+        [
+            (f"Role {i}", f"https://jobs.lever.co/acme/{i}", ApplicationStage.SAVED)
+            for i in range(5)
+        ],
+    )
+
+    out = json.loads(mcp_server.queue_postings(limit=2))
+
+    assert out["count"] == 2
+    assert len(out["postings"]) == 2
