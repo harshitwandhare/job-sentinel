@@ -475,3 +475,122 @@ async def test_submitting_opens_the_next_queued_posting(
 
     assert opened == ["https://jobs.example.test/2"]
     assert runner.status()["waiting"] == 0
+
+
+# ── controls on a tab ───────────────────────────────────────────────────────
+
+
+class _Page:
+    """A page that records being closed and answers evaluate() from a script."""
+
+    def __init__(self, answers: object = None) -> None:
+        self.answers = answers
+        self.closed = False
+
+    async def evaluate(self, _script: str, *_args: object) -> object:
+        return self.answers
+
+    async def screenshot(self, **_kw: object) -> bytes:
+        return b"png"
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+async def test_skipping_fails_the_tab_and_closes_its_page(runner: ApplyRunner) -> None:
+    page = _Page()
+    runner.concurrency = 1
+    runner.tabs = {"a1": tab(state=TabState.FILLED)}
+    runner._pages = {"a1": page}  # type: ignore[dict-item]
+
+    await runner.skip("a1")
+
+    assert runner.tabs["a1"].state is TabState.FAILED
+    assert runner.tabs["a1"].note == "skipped"
+    assert page.closed is True
+    assert "a1" not in runner._pages
+
+
+async def test_skipping_an_unknown_tab_is_an_error(runner: ApplyRunner) -> None:
+    with pytest.raises(LookupError):
+        await runner.skip("nope")
+
+
+async def test_rescan_needs_an_open_page(runner: ApplyRunner) -> None:
+    runner.tabs = {"a1": tab()}
+    with pytest.raises(LookupError):
+        await runner.rescan("a1")
+
+
+async def test_screenshot_returns_the_bytes_and_needs_an_open_page(runner: ApplyRunner) -> None:
+    runner._pages = {"a1": _Page()}  # type: ignore[dict-item]
+    assert await runner.screenshot("a1") == b"png"
+    with pytest.raises(LookupError):
+        await runner.screenshot("gone")
+
+
+async def test_submit_on_a_missing_or_finished_tab_does_nothing(runner: ApplyRunner) -> None:
+    assert (await runner.submit("gone"))["ok"] is False
+
+    runner.tabs = {"a1": tab(state=TabState.SUBMITTED)}
+    runner._pages = {"a1": _Page()}  # type: ignore[dict-item]
+    result = await runner.submit("a1")
+    assert result["ok"] is False
+    assert "already" in result["reason"]
+
+
+async def test_submit_with_no_submit_button_says_so(runner: ApplyRunner) -> None:
+    runner.tabs = {"a1": tab(state=TabState.FILLED)}
+    runner._pages = {"a1": _Page(answers=None)}  # type: ignore[dict-item]
+
+    result = await runner.submit("a1")
+
+    assert result["ok"] is False
+    assert runner.tabs["a1"].state is TabState.FILLED
+
+
+async def test_recheck_on_a_submitted_tab_is_not_ready(runner: ApplyRunner) -> None:
+    runner.tabs = {"a1": tab(state=TabState.SUBMITTED)}
+    runner._pages = {"a1": _Page()}  # type: ignore[dict-item]
+    assert (await runner.recheck("a1"))["ready"] is False
+    with pytest.raises(LookupError):
+        await runner.recheck("gone")
+
+
+async def test_recheck_marks_a_tab_ready_once_everything_is_answered(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_paint(_tab: Tab) -> None:
+        return None
+
+    monkeypatch.setattr(runner, "_paint", no_paint)
+    t = tab(state=TabState.NEEDS_YOU, needs_you=[{"label": "Cover letter"}])
+    runner.tabs = {"a1": t}
+    runner._pages = {"a1": _Page(answers=["Cover letter"])}  # type: ignore[dict-item]
+
+    result = await runner.recheck("a1")
+
+    assert result == {"ready": True, "answered": ["Cover letter"]}
+    assert t.state is TabState.FILLED
+    assert t.filled == [{"label": "Cover letter", "value": "(you typed this)"}]
+
+
+async def test_recheck_counts_what_is_still_empty(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_paint(_tab: Tab) -> None:
+        return None
+
+    monkeypatch.setattr(runner, "_paint", no_paint)
+    t = tab(
+        state=TabState.NEEDS_YOU,
+        needs_you=[{"label": "Essay", "why": "free text"}],
+        not_filled=[{"label": "Portfolio", "why": "no answer"}],
+    )
+    runner.tabs = {"a1": t}
+    runner._pages = {"a1": _Page(answers=["Portfolio"])}  # type: ignore[dict-item]
+
+    result = await runner.recheck("a1")
+
+    assert result["ready"] is False
+    assert t.note == "1 still empty"
