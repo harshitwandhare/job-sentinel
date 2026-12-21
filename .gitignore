@@ -42,16 +42,9 @@ test-results/
 .ruff_cache/
 
 # ─── Runtime data ─────────────────────────────────────────────────────────────
-data/*.db
-data/*.db-wal
-data/*.db-shm
-data/*.json
-data/session*.json
-# Personal profile + generated documents
-data/*.yaml
-data/*.yml
-data/*.pdf
-data/*.tex
+# Local state: database, profile, answers, documents. Ignore the whole
+# directory so a new file name or suffix cannot slip through.
+data/*
 logs/*
 !logs/.gitkeep
 !data/.gitkeep
@@ -74,9 +67,4 @@ playwright-report/
 .DS_Store
 Thumbs.db
 
-# ─── Diagnostics & backups ──────────────────────────────────────────────────
-data/diagnostics/
-data/*.bak
-data/auth_secret
-data/browser-profile/
 site/
