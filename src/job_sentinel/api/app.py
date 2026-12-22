@@ -848,6 +848,14 @@ def create_app(
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.post("/api/apply/run/reopen")
+    async def apply_run_reopen(tab: str) -> dict[str, Any]:
+        """Open a closed tab's posting again and fill the form from scratch."""
+        try:
+            return await _runner().reopen(tab)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @app.post("/api/apply/run/skip")
     async def apply_run_skip(tab: str) -> dict[str, Any]:
         """Give up on one posting and open the next in its place."""
