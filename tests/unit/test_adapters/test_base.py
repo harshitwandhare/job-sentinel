@@ -140,3 +140,54 @@ class TestHelpers:
                 raise RuntimeError("nope")
 
         assert SiteAdapter.safe_text(_Bad(), ".sel") == ""
+
+    def test_safe_attr_never_raises(self) -> None:
+        class _Bad:
+            def query_selector(self, _s):
+                raise RuntimeError("nope")
+
+        assert SiteAdapter.safe_attr(_Bad(), ".sel", "href") == ""
+
+    def test_safe_attr_missing_element_or_attribute(self) -> None:
+        class _Empty:
+            def query_selector(self, _s):
+                return None
+
+        assert SiteAdapter.safe_attr(_Empty(), ".sel", "href") == ""
+        assert SiteAdapter.safe_attr(_FakeElement(), ".sel", "href") == ""
+
+
+class TestDefaults:
+    def test_next_page_defaults_to_single_page(self) -> None:
+        assert _MinimalAdapter(_settings()).next_page(_FakePage()) is False
+
+    def test_check_session_reports_unchecked(self) -> None:
+        status = _MinimalAdapter(_settings()).check_session(None)
+        assert status.valid is False
+        assert status.checked is False
+
+
+class _LoginTimeoutAdapter(_MinimalAdapter):
+    ADAPTER_ID = "_login_timeout"
+
+    def login(self, page) -> None:
+        raise PlaywrightTimeoutError("login timed out")
+
+
+class _CrashAdapter(_MinimalAdapter):
+    ADAPTER_ID = "_crash"
+
+    def scrape_page(self, page) -> list[JobPosting]:
+        raise ValueError("bad markup")
+
+
+def test_scrape_survives_login_timeout() -> None:
+    page = _FakePage()
+    assert _LoginTimeoutAdapter(_settings()).scrape(_FakeContext(page)) == []
+    assert page.closed is True
+
+
+def test_scrape_survives_unexpected_error_and_closes_page() -> None:
+    page = _FakePage()
+    assert _CrashAdapter(_settings()).scrape(_FakeContext(page)) == []
+    assert page.closed is True
