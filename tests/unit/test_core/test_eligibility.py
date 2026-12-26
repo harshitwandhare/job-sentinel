@@ -6,7 +6,15 @@ import httpx
 import pytest
 import respx
 
-from job_sentinel.core.eligibility import Status, _resolve, _unpack, screen_text, screen_url
+from job_sentinel.core.eligibility import (
+    Status,
+    _resolve,
+    _unpack,
+    graduation_excluded,
+    graduation_window,
+    screen_text,
+    screen_url,
+)
 
 _FILLER = "We build delightful products for millions of customers worldwide. " * 6
 
@@ -358,3 +366,36 @@ def test_title_still_blocks_when_the_posting_cannot_be_read() -> None:
     respx.get(page).mock(side_effect=httpx.ConnectError("refused"))
     verdict = screen_url(page, title="Undergraduate Summer Internship")
     assert verdict.status is Status.BLOCKED
+
+
+# ── graduation window ─────────────────────────────────────────────────────────
+
+
+def test_graduation_window_collects_every_year_in_a_range():
+    years, open_ended = graduation_window("Graduating Fall/Winter 2027 or Spring/Summer 2028.")
+    assert years == {2027, 2028}
+    assert not open_ended
+
+
+def test_graduation_window_flags_open_ended_postings():
+    years, open_ended = graduation_window("Expected graduation December 2027 or later.")
+    assert years == {2027}
+    assert open_ended
+
+
+def test_graduation_window_is_empty_when_the_posting_is_silent():
+    assert graduation_window("Build services for our payments team.") == (set(), False)
+
+
+@pytest.mark.parametrize(
+    ("text", "grad_year", "excluded"),
+    [
+        ("Graduating between December 2026 and June 2027.", 2028, True),
+        ("Graduating between December 2026 and June 2027.", 2027, False),
+        ("Graduation date of December 2027 or later.", 2028, False),
+        ("Open to students returning to school after graduation in 2026.", 2028, False),
+        ("No mention of any date here.", 2028, False),
+    ],
+)
+def test_graduation_excluded(text, grad_year, excluded):
+    assert graduation_excluded(text, grad_year) is excluded
