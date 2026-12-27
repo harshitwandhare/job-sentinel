@@ -862,3 +862,70 @@ async def test_a_page_with_no_resume_field_does_not_block_submit(
 
     assert t.needs_you == []
     assert t.resume_reason == "no resume field on this page"
+
+
+# ── opening the queue ───────────────────────────────────────────────────────
+
+
+async def test_a_refused_site_fails_its_tab_without_opening_it(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+
+    async def fake_open(t: Tab) -> None:
+        opened.append(t.url)
+
+    monkeypatch.setattr(runner, "_open", fake_open)
+    runner._pending = [{"url": "https://www.linkedin.com/jobs/view/1", "title": "Intern"}]
+
+    await runner._pump()
+
+    (failed,) = runner.tabs.values()
+    assert failed.state is TabState.FAILED
+    assert "not driven by this tool" in failed.note
+    assert opened == []
+
+
+async def test_a_page_that_will_not_open_fails_only_its_own_tab(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_open(t: Tab) -> None:
+        if t.url.endswith("/bad"):
+            msg = "navigation timed out"
+            raise RuntimeError(msg)
+        runner._pages[t.id] = object()  # type: ignore[assignment]
+        t.state = TabState.FILLED
+
+    monkeypatch.setattr(runner, "_open", fake_open)
+    runner.concurrency = 2
+    runner._pending = [
+        {"url": "https://jobs.example.test/bad"},
+        {"url": "https://jobs.example.test/good"},
+    ]
+
+    await runner._pump()
+
+    by_url = {t.url: t for t in runner.tabs.values()}
+    assert by_url["https://jobs.example.test/bad"].state is TabState.FAILED
+    assert by_url["https://jobs.example.test/bad"].note == "navigation timed out"
+    assert by_url["https://jobs.example.test/good"].state is TabState.FILLED
+
+
+async def test_the_queue_waits_for_a_free_slot(
+    runner: ApplyRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_open(t: Tab) -> None:
+        runner._pages[t.id] = object()  # type: ignore[assignment]
+        t.state = TabState.FILLED
+
+    monkeypatch.setattr(runner, "_open", fake_open)
+    runner.concurrency = 1
+    runner._pending = [
+        {"url": "https://jobs.example.test/1"},
+        {"url": "https://jobs.example.test/2"},
+    ]
+
+    await runner._pump()
+
+    assert len(runner.tabs) == 1
+    assert [p["url"] for p in runner._pending] == ["https://jobs.example.test/2"]
