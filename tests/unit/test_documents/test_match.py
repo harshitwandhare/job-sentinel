@@ -272,6 +272,84 @@ class TestAIRationale:
         assert isinstance(result.rationale, str) and result.rationale
 
 
+class TestAIRationaleRejection:
+    """A reply that does not match the expected shape must never reach the user."""
+
+    def _run(self, response: dict[str, Any]) -> MatchResult:
+        with (
+            patch(
+                "job_sentinel.documents.match.build_embed_backend",
+                return_value=_FakeEmbedder(up=False),
+            ),
+            patch(
+                "job_sentinel.documents.match.build_chat_backend",
+                return_value=_FakeChatBackend(up=True, response=response),
+            ),
+            patch("job_sentinel.documents.match.LLMSettings"),
+        ):
+            return match_profile_to_job(_profile(), "python sql developer", use_ai=True)
+
+    def test_blank_rationale_falls_back(self) -> None:
+        result = self._run({"rationale": "   ", "strengths": ["a"], "gaps": ["b"]})
+        assert result.rationale.strip()
+
+    def test_non_list_strengths_fall_back(self) -> None:
+        result = self._run({"rationale": "Looks fine.", "strengths": "python", "gaps": []})
+        assert result.rationale != "Looks fine."
+
+    def test_non_list_gaps_fall_back(self) -> None:
+        result = self._run({"rationale": "Looks fine.", "strengths": [], "gaps": "none"})
+        assert result.rationale != "Looks fine."
+
+    def test_empty_list_entries_are_dropped(self) -> None:
+        result = self._run({"rationale": "Solid.", "strengths": ["python", ""], "gaps": [None]})
+        assert result.rationale == "Solid."
+        assert result.strengths == ["python"]
+        assert result.gaps == []
+
+
+class TestSemanticScoreGuards:
+    def _score(self, profile: Profile, embedder: Any) -> float | None:
+        from job_sentinel.documents.match import _semantic_score
+
+        with (
+            patch("job_sentinel.documents.match.build_embed_backend", return_value=embedder),
+            patch("job_sentinel.documents.match.LLMSettings"),
+        ):
+            return _semantic_score(profile, "python developer")
+
+    def test_empty_profile_skips_embedding(self) -> None:
+        assert self._score(_empty_profile(), _FakeEmbedder(up=True)) is None
+
+    def test_short_vector_list_is_ignored(self) -> None:
+        embedder = _FakeEmbedder(up=True)
+        embedder.embed = lambda texts: [[1.0, 0.0]]  # type: ignore[method-assign]
+        assert self._score(_profile(), embedder) is None
+
+    def test_embedder_error_is_swallowed(self) -> None:
+        embedder = _FakeEmbedder(up=True)
+
+        def boom(texts: list[str]) -> list[list[float]]:
+            raise RuntimeError("connection reset")
+
+        embedder.embed = boom  # type: ignore[method-assign]
+        assert self._score(_profile(), embedder) is None
+
+
+def test_profile_text_covers_education_skills_and_certifications() -> None:
+    from job_sentinel.documents.match import _profile_text
+    from job_sentinel.profile.models import Certification, Education
+
+    profile = Profile(
+        education=[Education(institution="UT Dallas", degree="MS", highlights=["algorithms"])],
+        skills=[SkillGroup(name="Languages", skills=["rust", "go"])],
+        certifications=[Certification(name="AWS Cloud Practitioner")],
+    )
+    text = _profile_text(profile)
+    for word in ("UT Dallas", "algorithms", "rust", "go", "AWS Cloud Practitioner"):
+        assert word in text
+
+
 # ── empty JD handling ─────────────────────────────────────────────────────────
 
 
