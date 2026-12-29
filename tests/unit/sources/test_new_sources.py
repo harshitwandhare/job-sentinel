@@ -169,6 +169,44 @@ class TestJobicy:
         )
         assert JobicySource().search(JobQuery(limit=5)) == []
 
+    @respx.mock
+    def test_the_same_posting_in_two_industries_is_returned_once(self) -> None:
+        respx.get(url__startswith="https://jobicy.com/api/v2/remote-jobs").mock(
+            return_value=httpx.Response(200, json=JOBICY_PAYLOAD)
+        )
+        results = JobicySource().search(JobQuery(limit=10))
+
+        assert len(results) == 1
+
+    @respx.mock
+    def test_a_failing_industry_does_not_hide_the_other(self) -> None:
+        respx.get(url__startswith="https://jobicy.com/api/v2/remote-jobs").mock(
+            side_effect=[httpx.Response(503), httpx.Response(200, json=JOBICY_PAYLOAD)]
+        )
+        results = JobicySource().search(JobQuery(limit=10))
+
+        assert [r.title for r in results] == ["Backend Engineer Intern"]
+
+    @respx.mock
+    def test_the_limit_stops_the_search(self) -> None:
+        jobs = [{**JOBICY_PAYLOAD["jobs"][0], "id": n} for n in range(1, 6)]
+        route = respx.get(url__startswith="https://jobicy.com/api/v2/remote-jobs").mock(
+            return_value=httpx.Response(200, json={"jobs": jobs})
+        )
+        results = JobicySource().search(JobQuery(limit=2))
+
+        assert len(results) == 2
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_a_row_without_an_id_is_skipped(self) -> None:
+        job = {k: v for k, v in JOBICY_PAYLOAD["jobs"][0].items() if k != "id"}
+        respx.get(url__startswith="https://jobicy.com/api/v2/remote-jobs").mock(
+            return_value=httpx.Response(200, json={"jobs": [job]})
+        )
+
+        assert JobicySource().search(JobQuery(limit=5)) == []
+
 
 LI_CARD = """
 <li>
