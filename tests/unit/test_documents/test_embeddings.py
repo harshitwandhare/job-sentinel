@@ -55,3 +55,16 @@ class TestEmbedder:
 
     def test_embed_empty_input(self) -> None:
         assert OllamaEmbedder(_BASE, "m").embed([]) == []
+
+    def test_model_property_exposes_the_configured_model(self) -> None:
+        assert OllamaEmbedder(_BASE, "nomic-embed-text").model == "nomic-embed-text"
+
+    @respx.mock
+    def test_embed_none_when_the_server_errors(self) -> None:
+        respx.post(f"{_BASE}/api/embed").mock(return_value=httpx.Response(500))
+        assert OllamaEmbedder(_BASE, "m").embed(["a"]) is None
+
+    @respx.mock
+    def test_embed_none_when_the_server_is_unreachable(self) -> None:
+        respx.post(f"{_BASE}/api/embed").mock(side_effect=httpx.ConnectError("refused"))
+        assert OllamaEmbedder(_BASE, "m").embed(["a"]) is None
