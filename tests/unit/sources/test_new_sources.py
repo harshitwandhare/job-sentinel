@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import json
+from typing import TYPE_CHECKING
 
 import httpx
 import respx
@@ -17,6 +18,9 @@ from job_sentinel.sources.jobicy import JobicySource
 from job_sentinel.sources.linkedin_guest import LinkedInGuestSource
 from job_sentinel.sources.registry import get_source, list_sources
 from job_sentinel.sources.ycombinator import YCombinatorSource
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def _yc_page(postings: list[dict[str, object]]) -> str:
@@ -261,6 +265,73 @@ class TestLinkedInGuest:
         )
         self._source().search(JobQuery(keywords="intern", date_posted_days=14, limit=5))
         assert "f_TPR=r1209600" in str(route.calls[0].request.url)
+
+    @respx.mock
+    def test_a_throttle_is_retried_and_the_next_attempt_is_used(self) -> None:
+        route = respx.get(url__startswith="https://www.linkedin.com/jobs-guest/").mock(
+            side_effect=[
+                httpx.Response(429),
+                httpx.Response(200, text=LI_CARD),
+                httpx.Response(200, text=""),
+            ]
+        )
+        results = self._source().search(JobQuery(keywords="intern", limit=5))
+
+        assert [job.title for job in results] == ["Software Engineer Intern"]
+        assert route.call_count == 3
+
+    @respx.mock
+    def test_a_non_throttle_error_gives_up_without_retrying(self) -> None:
+        route = respx.get(url__startswith="https://www.linkedin.com/jobs-guest/").mock(
+            return_value=httpx.Response(500)
+        )
+        assert self._source().search(JobQuery(keywords="intern", limit=5)) == []
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_a_network_error_returns_nothing(self) -> None:
+        respx.get(url__startswith="https://www.linkedin.com/jobs-guest/").mock(
+            side_effect=httpx.ConnectError("down")
+        )
+        assert self._source().search(JobQuery(keywords="intern", limit=5)) == []
+
+    @respx.mock
+    def test_repeated_and_titleless_cards_are_dropped(self) -> None:
+        page = LI_CARD + LI_CARD + "<li><div>no title or link here</div></li>"
+        respx.get(url__startswith="https://www.linkedin.com/jobs-guest/").mock(
+            side_effect=[httpx.Response(200, text=page), httpx.Response(200, text="")]
+        )
+        results = self._source().search(JobQuery(keywords="intern", limit=5))
+
+        assert len(results) == 1
+
+    @respx.mock
+    def test_a_card_missing_optional_fields_still_parses(self) -> None:
+        card = (
+            '<li><a href="https://www.linkedin.com/jobs/view/data-intern-12345?x=1">'
+            '<span class="sr-only"> Data Intern </span></a></li>'
+        )
+        respx.get(url__startswith="https://www.linkedin.com/jobs-guest/").mock(
+            side_effect=[httpx.Response(200, text=card), httpx.Response(200, text="")]
+        )
+        (job,) = self._source().search(JobQuery(keywords="intern", limit=5))
+
+        assert (job.title, job.employer, job.location, job.posted_date) == (
+            "Data Intern",
+            "",
+            "",
+            "",
+        )
+
+    @respx.mock
+    def test_a_cookie_from_the_environment_is_sent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LINKEDIN_COOKIE", "abc123")
+        route = respx.get(url__startswith="https://www.linkedin.com/jobs-guest/").mock(
+            return_value=httpx.Response(200, text="")
+        )
+        self._source().search(JobQuery(keywords="intern", limit=5))
+
+        assert route.calls[0].request.headers["cookie"] == "li_at=abc123"
 
     def test_it_is_off_by_default(self) -> None:
         # LinkedIn throttles hard and the results are partial, so a user opts
