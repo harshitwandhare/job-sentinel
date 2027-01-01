@@ -79,3 +79,52 @@ def test_themuse_keyword_filter() -> None:
     source = TheMuseSource()
     results = source.search(JobQuery(keywords="design"))
     assert results == []
+
+
+@respx.mock
+def test_themuse_sends_key_location_and_level_params() -> None:
+    route = respx.get("https://www.themuse.com/api/public/jobs").mock(
+        return_value=httpx.Response(200, json=_SAMPLE)
+    )
+
+    TheMuseSource(api_key="abc123").search(JobQuery(location="Dallas, TX", seniority="Entry Level"))
+
+    params = route.calls.last.request.url.params
+    assert params["api_key"] == "abc123"
+    assert params["location"] == "Dallas, TX"
+    assert params["level"] == "Entry Level"
+
+
+@respx.mock
+def test_themuse_stops_paging_once_total_is_reached() -> None:
+    """With 25 jobs in total, page 0 and page 1 are fetched and page 2 never is."""
+
+    def _page(first_id: int, count: int) -> dict:
+        return {
+            "results": [
+                {
+                    "id": first_id + i,
+                    "name": f"Engineer {first_id + i}",
+                    "company": {"name": "Co"},
+                    "locations": [{"name": "Remote"}],
+                    "levels": [{"name": "Entry Level"}],
+                    "refs": {"landing_page": f"https://themuse.com/jobs/{first_id + i}"},
+                    "contents": "",
+                }
+                for i in range(count)
+            ],
+            "total": 25,
+        }
+
+    route = respx.get("https://www.themuse.com/api/public/jobs").mock(
+        side_effect=[
+            httpx.Response(200, json=_page(1, 20)),
+            httpx.Response(200, json=_page(21, 5)),
+            httpx.Response(200, json=_page(100, 20)),
+        ]
+    )
+
+    results = TheMuseSource().search(JobQuery(limit=100))
+
+    assert len(results) == 25
+    assert route.call_count == 2
