@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import respx
 
@@ -85,3 +87,54 @@ def test_wellfound_limit_respected() -> None:
 
     results = WellfoundSource().search(JobQuery(limit=5))
     assert len(results) == 5
+
+
+@respx.mock
+def test_wellfound_sends_location_and_remote_filters() -> None:
+    route = respx.post(_GQL_URL).mock(return_value=httpx.Response(200, json=_SAMPLE_RESP))
+
+    WellfoundSource().search(JobQuery(keywords="backend", location="Austin", remote=True))
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["variables"]["query"] == "backend"
+    assert body["variables"]["locationFilter"] == "Austin"
+    assert body["variables"]["remote"] is True
+
+
+@respx.mock
+def test_wellfound_omits_remote_filter_when_not_requested() -> None:
+    route = respx.post(_GQL_URL).mock(return_value=httpx.Response(200, json=_SAMPLE_RESP))
+
+    WellfoundSource().search(JobQuery(remote=False))
+
+    body = json.loads(route.calls.last.request.content)
+    assert "remote" not in body["variables"]
+    assert "locationFilter" not in body["variables"]
+
+
+@respx.mock
+def test_wellfound_skips_malformed_listings_and_falls_back_to_slug_url() -> None:
+    resp = {
+        "data": {
+            "jobListings": {
+                "startups": [
+                    {"name": "Broken Co", "jobListings": "not-a-list"},
+                    {
+                        "name": "Mixed Co",
+                        "jobListings": [
+                            "not-a-dict",
+                            {"id": "wf-9", "title": "Engineer", "slug": "mixed-engineer"},
+                        ],
+                    },
+                ]
+            }
+        }
+    }
+    respx.post(_GQL_URL).mock(return_value=httpx.Response(200, json=resp))
+
+    results = WellfoundSource().search(JobQuery(location="Dallas"))
+
+    assert len(results) == 1
+    assert results[0].employer == "Mixed Co"
+    assert results[0].portal_url == "https://wellfound.com/jobs/mixed-engineer"
+    assert results[0].location == "Dallas"
